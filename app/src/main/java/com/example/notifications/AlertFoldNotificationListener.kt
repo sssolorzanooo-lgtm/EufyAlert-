@@ -96,6 +96,29 @@ internal fun shouldDismissActiveNotification(
     return activePostTime == capturedPostTime
 }
 
+internal fun shouldLogRemoval(isOwnPackage: Boolean, isBundledApp: Boolean): Boolean =
+    isOwnPackage || isBundledApp
+
+internal fun isOwnPackageSelfCancel(reason: Int): Boolean =
+    reason == NotificationListenerService.REASON_APP_CANCEL ||
+        reason == NotificationListenerService.REASON_APP_CANCEL_ALL
+
+internal fun isUserDismissRemoval(reason: Int): Boolean =
+    reason == NotificationListenerService.REASON_CANCEL ||
+        reason == NotificationListenerService.REASON_CANCEL_ALL
+
+internal fun isSystemOrOtherAppOwnRemoval(reason: Int): Boolean =
+    reason >= 0 && !isOwnPackageSelfCancel(reason) && !isUserDismissRemoval(reason)
+
+internal fun formatOwnRemovalLogMessage(notifId: Int, reason: Int): String {
+    val reasonLabel = DiagnosticLogger.removalReasonName(reason)
+    return if (isSystemOrOtherAppOwnRemoval(reason)) {
+        "pkg=self notifId=$notifId reason=$reason ($reasonLabel) ${BundleReasons.removedBySystemOrOtherApp(reason)}"
+    } else {
+        "pkg=self notifId=$notifId reason=$reason ($reasonLabel)"
+    }
+}
+
 internal enum class CapturePhase {
     SETTLING,
     CANCELLED,
@@ -577,31 +600,22 @@ class AlertFoldNotificationListener : NotificationListenerService() {
     private fun handleNotificationRemoved(sbn: StatusBarNotification?, reason: Int) {
         val statusBarNotif = sbn ?: return
         val key = statusBarNotif.key
+        val sourcePkg = statusBarNotif.packageName
         val removedAtMillis = System.currentTimeMillis()
-        val isOwnPackage = statusBarNotif.packageName == applicationContext.packageName
-
-        DiagnosticLogger.log(
-            applicationContext,
-            "REMOVAL",
-            if (isOwnPackage) {
-                "pkg=self notifId=${statusBarNotif.id} reason=$reason (${DiagnosticLogger.removalReasonName(reason)})"
-            } else {
-                "pkg=other reason=$reason (${DiagnosticLogger.removalReasonName(reason)})"
-            },
-            timestampMillis = removedAtMillis
-        )
+        val isOwnPackage = sourcePkg == applicationContext.packageName
 
         if (isOwnPackage) {
             val notifId = statusBarNotif.id
-            val isOwnCancel = reason == REASON_APP_CANCEL ||
-                reason == REASON_APP_CANCEL_ALL ||
-                reason == REASON_LISTENER_CANCEL ||
-                reason == REASON_LISTENER_CANCEL_ALL
-            if (reason < 0 || isOwnCancel) {
+            DiagnosticLogger.log(
+                applicationContext,
+                "REMOVAL",
+                formatOwnRemovalLogMessage(notifId = notifId, reason = reason),
+                timestampMillis = removedAtMillis
+            )
+            if (reason < 0 || isOwnPackageSelfCancel(reason)) {
                 return
             }
-            val isUserDismiss = reason == REASON_CANCEL || reason == REASON_CANCEL_ALL
-            if (isUserDismiss) {
+            if (isUserDismissRemoval(reason)) {
                 val swipeReason = if (reason == REASON_CANCEL_ALL) {
                     BundleReasons.CLEARED_ALL
                 } else {
@@ -621,8 +635,9 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                     Log.i(TAG, "User dismissed summary notifId=$notifId (reason=$reason, label=$swipeReason); kept windows open for bundles=$swipedIds.")
                 }
             } else {
-                // Removed by system or another app: record reason and time (even with diagnostic logging off)
-                // without changing bundle windows or swiped state.
+                // Removed by system or another app (including REASON_LISTENER_CANCEL=10 and
+                // REASON_LISTENER_CANCEL_ALL=11, since EufyAlert only cancels other apps' alerts):
+                // record reason and time (even with diagnostic logging off) without changing windows or swiped state.
                 serviceScope.launch {
                     val affectedIds = bundleMutex.withLock {
                         repository.recordSystemRemovalReasonByNotificationId(
@@ -635,6 +650,21 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 }
             }
             return
+        }
+
+        // For other apps, log removals ONLY for apps EufyAlert bundles (checked off the main thread).
+        if (DiagnosticLogger.isEnabled(applicationContext)) {
+            serviceScope.launch {
+                val isBundledApp = repository.getEnabledRuleForPackage(sourcePkg) != null
+                if (shouldLogRemoval(isOwnPackage = false, isBundledApp = isBundledApp)) {
+                    DiagnosticLogger.log(
+                        applicationContext,
+                        "REMOVAL",
+                        "pkg=bundled reason=$reason (${DiagnosticLogger.removalReasonName(reason)})",
+                        timestampMillis = removedAtMillis
+                    )
+                }
+            }
         }
 
         // Ignore removals triggered by our own listener cancelNotification() calls.
@@ -862,7 +892,9 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             )
             return
         }
-        if (!current.bundle.hasPostedNotification) {
+        if (!current.bundle.hasPostedNotification ||
+            BundleReasons.isRemovedBySystem(current.bundle.statusReason)
+        ) {
             bundleMutex.withLock {
                 repository.markBundlePosted(bundleId)
             }

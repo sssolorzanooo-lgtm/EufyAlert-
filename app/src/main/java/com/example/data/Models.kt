@@ -63,8 +63,13 @@ object BundleReasons {
     const val FOLLOW_UP_WINDOW_ENDED = "Follow-up window ended"
     const val DISMISSED_IN_APP = "Dismissed in app"
 
+    const val REMOVED_BY_SYSTEM_PREFIX = "Removed by system or another app"
+
     fun removedBySystemOrOtherApp(reason: Int): String =
-        "Removed by system or another app (reason $reason)"
+        "$REMOVED_BY_SYSTEM_PREFIX (reason $reason)"
+
+    fun isRemovedBySystem(reason: String): Boolean =
+        reason.startsWith(REMOVED_BY_SYSTEM_PREFIX)
 }
 
 @Entity(
@@ -268,10 +273,10 @@ data class PrioritySelectionResult(
 
 object CameraPriorityMatcher {
     val defaultCameraTitles: List<String> = listOf(
+        "Dining Room",
         "Walkway",
         "Doorbell",
         "Front Yard",
-        "Dining Room",
         "Patio",
         "Backyard",
         "Extra Camera"

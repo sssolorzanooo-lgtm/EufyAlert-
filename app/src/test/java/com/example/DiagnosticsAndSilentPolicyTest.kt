@@ -25,6 +25,10 @@ import com.example.data.DiagnosticLogger
 import com.example.data.UserPreferences
 import com.example.data.UserPreferencesRepository
 import com.example.notifications.LocalNotificationPublisher
+import com.example.notifications.formatOwnRemovalLogMessage
+import com.example.notifications.isOwnPackageSelfCancel
+import com.example.notifications.isSystemOrOtherAppOwnRemoval
+import com.example.notifications.shouldLogRemoval
 import com.example.ui.screens.BundlesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.EufyAlertTheme
@@ -276,6 +280,137 @@ class DiagnosticsAndSilentPolicyTest {
         assertEquals(finalized.bundle.windowEndsAtMillis, updated.windowEndsAtMillis)
         assertEquals(finalized.bundle.extendUntilMillis, updated.extendUntilMillis)
         assertTrue(DiagnosticLogger.readEntries(context).isEmpty())
+    }
+
+    @Test
+    fun `diagnostic logger writes strictly off the caller main thread`() {
+        DiagnosticLogger.setEnabled(context, true)
+        val callerThreadName = Thread.currentThread().name
+
+        assertTrue(DiagnosticLogger.log(context, "POST", "bundle=bg notifId=1001 events=2 silent=false"))
+        val entries = DiagnosticLogger.readEntries(context)
+        assertEquals(1, entries.size)
+        val writeThread = DiagnosticLogger.lastWriteThreadName
+        assertNotNull(writeThread)
+        assertNotEquals("Log must write off the main/caller thread", callerThreadName, writeThread)
+        assertEquals("eufyalert-diag-log", writeThread)
+    }
+
+    @Test
+    fun `removal logging includes only own notifications and enabled bundled apps`() = runBlocking {
+        repository.ensureSeeded()
+        val eufyRule = repository.getRule("rule_eufy")!!
+        val isEufyBundled = repository.getEnabledRuleForPackage(eufyRule.packageName) != null
+        val isOtherBundled = repository.getEnabledRuleForPackage("com.random.unrelated.chat") != null
+
+        assertTrue(shouldLogRemoval(isOwnPackage = true, isBundledApp = false))
+        assertTrue(shouldLogRemoval(isOwnPackage = false, isBundledApp = isEufyBundled))
+        assertFalse(shouldLogRemoval(isOwnPackage = false, isBundledApp = isOtherBundled))
+
+        // Disabled rule must not be treated as a bundled app for removal logging.
+        repository.upsertRule(eufyRule.copy(enabled = false))
+        val isDisabledBundled = repository.getEnabledRuleForPackage(eufyRule.packageName) != null
+        assertFalse(shouldLogRemoval(isOwnPackage = false, isBundledApp = isDisabledBundled))
+    }
+
+    @Test
+    fun `reasons 10 and 11 on own notifications are treated and logged as removed by system or another app`() = runBlocking {
+        repository.ensureSeeded()
+        val rule = repository.getRule("rule_eufy")!!
+        val base = System.currentTimeMillis() - 15_000L
+
+        assertTrue(isOwnPackageSelfCancel(NotificationListenerService.REASON_APP_CANCEL))
+        assertTrue(isOwnPackageSelfCancel(NotificationListenerService.REASON_APP_CANCEL_ALL))
+        assertFalse(isOwnPackageSelfCancel(NotificationListenerService.REASON_LISTENER_CANCEL))
+        assertFalse(isOwnPackageSelfCancel(NotificationListenerService.REASON_LISTENER_CANCEL_ALL))
+        assertTrue(isSystemOrOtherAppOwnRemoval(NotificationListenerService.REASON_LISTENER_CANCEL))
+        assertTrue(isSystemOrOtherAppOwnRemoval(NotificationListenerService.REASON_LISTENER_CANCEL_ALL))
+        assertFalse(isSystemOrOtherAppOwnRemoval(NotificationListenerService.REASON_APP_CANCEL))
+        assertFalse(isSystemOrOtherAppOwnRemoval(NotificationListenerService.REASON_CANCEL))
+        assertFalse(isSystemOrOtherAppOwnRemoval(-1))
+
+        val log10 = formatOwnRemovalLogMessage(notifId = 5555, reason = NotificationListenerService.REASON_LISTENER_CANCEL)
+        val log11 = formatOwnRemovalLogMessage(notifId = 5555, reason = NotificationListenerService.REASON_LISTENER_CANCEL_ALL)
+        assertTrue(log10.contains("Removed by system or another app (reason 10)"))
+        assertTrue(log11.contains("Removed by system or another app (reason 11)"))
+
+        val first = repository.recordLiveNotification(
+            rule = rule,
+            sourceKey = "eufy|r10",
+            title = "Front Door",
+            caption = "Motion",
+            searchText = "Front Door Motion",
+            imageRef = "",
+            postedAtMillis = base,
+            continueWindowSeconds = 180
+        )
+        val finalized = repository.finalizeBundle(first.bundle.bundle.id, continueWindowSeconds = 180)!!
+
+        repository.recordSystemRemovalReasonByNotificationId(
+            notificationId = finalized.bundle.notificationId,
+            reasonCode = NotificationListenerService.REASON_LISTENER_CANCEL,
+            reasonAtMillis = base + 5_000L
+        )
+        val after10 = repository.getBundleWithEvents(finalized.bundle.id)!!.bundle
+        assertEquals("Removed by system or another app (reason 10)", after10.statusReason)
+        assertEquals(base + 5_000L, after10.statusReasonAtMillis)
+        assertFalse(after10.isSwiped)
+        assertEquals(finalized.bundle.extendUntilMillis, after10.extendUntilMillis)
+
+        repository.recordSystemRemovalReasonByNotificationId(
+            notificationId = finalized.bundle.notificationId,
+            reasonCode = NotificationListenerService.REASON_LISTENER_CANCEL_ALL,
+            reasonAtMillis = base + 7_000L
+        )
+        val after11 = repository.getBundleWithEvents(finalized.bundle.id)!!.bundle
+        assertEquals("Removed by system or another app (reason 11)", after11.statusReason)
+        assertEquals(base + 7_000L, after11.statusReasonAtMillis)
+        assertFalse(after11.isSwiped)
+    }
+
+    @Test
+    fun `posting a bundle again clears system removal label while preserving swipe reason`() = runBlocking {
+        repository.ensureSeeded()
+        val rule = repository.getRule("rule_eufy")!!
+        val base = System.currentTimeMillis() - 10_000L
+
+        val first = repository.recordLiveNotification(
+            rule = rule,
+            sourceKey = "eufy|clearlabel",
+            title = "Patio",
+            caption = "Motion",
+            searchText = "Patio Motion",
+            imageRef = "",
+            postedAtMillis = base,
+            continueWindowSeconds = 180
+        )
+        val bundleId = first.bundle.bundle.id
+        val notifId = first.bundle.bundle.notificationId
+
+        repository.markBundlePosted(bundleId)
+        repository.recordSystemRemovalReasonByNotificationId(
+            notificationId = notifId,
+            reasonCode = NotificationListenerService.REASON_LISTENER_CANCEL,
+            reasonAtMillis = base + 3_000L
+        )
+        assertEquals(
+            "Removed by system or another app (reason 10)",
+            repository.getBundleWithEvents(bundleId)!!.bundle.statusReason
+        )
+
+        // Reposting clears the system removal label and timestamp.
+        repository.markBundlePosted(bundleId)
+        val afterRepost = repository.getBundleWithEvents(bundleId)!!.bundle
+        assertTrue(afterRepost.hasPostedNotification)
+        assertEquals("", afterRepost.statusReason)
+        assertEquals(0L, afterRepost.statusReasonAtMillis)
+
+        // Swipe reason must remain intact if markBundlePosted is called on a swiped bundle.
+        repository.markBundleSwipedByNotificationId(notifId, BundleReasons.SWIPED_AWAY, base + 4_000L)
+        repository.markBundlePosted(bundleId)
+        val afterSwipe = repository.getBundleWithEvents(bundleId)!!.bundle
+        assertEquals(BundleReasons.SWIPED_AWAY, afterSwipe.statusReason)
+        assertEquals(base + 4_000L, afterSwipe.statusReasonAtMillis)
     }
 
     @Test

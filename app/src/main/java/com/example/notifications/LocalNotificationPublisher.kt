@@ -32,7 +32,7 @@ const val CHANNEL_BUNDLED_ALERTS = "bundled_camera_alerts"
 const val EXTRA_BUNDLE_ID = "extra_bundle_id"
 
 private const val MAX_EXPANDED_ROW_SLOTS = 12
-private const val DEFAULT_MAX_OTHER_ROWS = 6
+private const val DEFAULT_MAX_OTHER_ROWS = 10
 private const val COVER_THUMB_MAX_PX = 256
 private const val GRID_THUMB_MAX_PX = 96
 private const val COMPACT_GRID_LIST_MAX_TOTAL = 6

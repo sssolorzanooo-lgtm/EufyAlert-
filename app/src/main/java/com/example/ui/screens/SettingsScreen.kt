@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -78,7 +79,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DiagnosticLogger
 import com.example.data.UserPreferences
+import com.example.notifications.NotificationAccessHelper
 import com.example.ui.components.BundleTriggerWordsCard
+import com.example.ui.components.RestrictedSettingsGuideDialog
 import com.example.ui.components.formatWindowDuration
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.AmberContainer
@@ -133,7 +136,16 @@ fun SettingsScreen(
     }
     var showDisclaimerDialog by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var showRestrictedGuide by remember { mutableStateOf(false) }
     var diagnosticsLogText by remember { mutableStateOf("") }
+
+    if (showRestrictedGuide) {
+        RestrictedSettingsGuideDialog(
+            onOpenAppInfo = { NotificationAccessHelper.openAppInfoSettings(context) },
+            onOpenNotificationAccess = onOpenNotificationAccess,
+            onDismiss = { showRestrictedGuide = false }
+        )
+    }
 
     fun copyDiagnosticsToClipboard() {
         val text = DiagnosticLogger.readLogText(context)
@@ -519,6 +531,28 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (hasNotificationAccess) "Manage Notification Access" else "Enable Notification Access"
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = { showRestrictedGuide = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_restricted_help_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = null,
+                            tint = SignalAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.restricted_guide_link),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SignalAmber
                         )
                     }
                 }

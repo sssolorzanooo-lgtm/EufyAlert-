@@ -90,4 +90,17 @@
     <string name="save_thumbnail_save_selected">Save selected (%1$d)</string>
     <string name="settings_compact_grid_title">Compact grid for large bundles</string>
     <string name="settings_compact_grid_body">For 7+ total events, replaces the row list with a 3×3 thumbnail grid (up to 8 newest plus \"+N more\" at 11+). Keeps 1–6 events as a list.</string>
+
+    <!-- Android 13+ Restricted Settings Guide -->
+    <string name="restricted_guide_link">How to enable</string>
+    <string name="restricted_guide_title">How to Enable Notification Access Guide</string>
+    <string name="restricted_guide_step1_title">Trigger the popup</string>
+    <string name="restricted_guide_step1_body">Tap \"Open Notification Access\" button below and try switching EufyAlert on.\nNote: If the toggle is greyed out and says \"Restricted Setting\" or \"App was denied access\", then continue to Step 2.</string>
+    <string name="restricted_guide_step2_title">Allow restricted settings</string>
+    <string name="restricted_guide_step2_body">Tap \"Open App Info\" below, tap the three-dot menu (⋮) in the top-right corner, and choose \"Allow restricted settings\". Confirm with your PIN or fingerprint if asked.</string>
+    <string name="restricted_guide_step3_title">Turn on Notification Access</string>
+    <string name="restricted_guide_step3_body">Tap \"Open Notification Access\" below, select EufyAlert, switch it ON, and tap Allow.</string>
+    <string name="restricted_guide_tip">Tip: On some phones (such as Samsung or Pixel), \"Allow restricted settings\" only appears in the ⋮ menu after you tap the greyed-out toggle once in Step 1.</string>
+    <string name="restricted_guide_open_app_info">Open App Info</string>
+    <string name="restricted_guide_open_notif_access">Open Notification Access</string>
 </resources>

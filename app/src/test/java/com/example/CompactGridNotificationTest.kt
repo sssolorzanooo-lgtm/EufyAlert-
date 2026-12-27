@@ -116,15 +116,15 @@ class CompactGridNotificationTest {
     }
 
     @Test
-    fun `compact grid preference defaults to false and persists across restart`() = runBlocking {
+    fun `compact grid preference defaults to true and persists across restart`() = runBlocking {
         val repo = UserPreferencesRepository(context)
-        assertFalse(repo.preferences.first().compactGridLargeBundles)
-
-        repo.setCompactGridLargeBundles(true)
-        assertTrue(UserPreferencesRepository(context).preferences.first().compactGridLargeBundles)
+        assertTrue(repo.preferences.first().compactGridLargeBundles)
 
         repo.setCompactGridLargeBundles(false)
         assertFalse(UserPreferencesRepository(context).preferences.first().compactGridLargeBundles)
+
+        repo.setCompactGridLargeBundles(true)
+        assertTrue(UserPreferencesRepository(context).preferences.first().compactGridLargeBundles)
     }
 
     @Test

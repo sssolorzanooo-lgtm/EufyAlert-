@@ -37,13 +37,16 @@ class EufyAlertNotifActionReceiver : BroadcastReceiver() {
                 } ?: return@launch
                 if (updated.bundle.isSwiped) return@launch
                 val prefs = UserPreferencesRepository(appContext).preferences.first()
-                LocalNotificationPublisher(appContext).publishBundleNotification(
+                val posted = LocalNotificationPublisher(appContext).publishBundleNotification(
                     item = updated,
                     silentUpdate = true,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
                     compactGridLargeBundles = prefs.compactGridLargeBundles
                 )
+                if (posted) {
+                    repo.markBundlePosted(bundleId)
+                }
             } finally {
                 pendingResult.finish()
             }

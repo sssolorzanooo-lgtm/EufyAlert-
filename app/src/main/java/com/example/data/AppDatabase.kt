@@ -274,7 +274,21 @@ interface AlertBundleDao {
         reasonAtMillis: Long
     )
 
-    @Query("UPDATE alert_bundles SET hasPostedNotification = 1 WHERE id = :bundleId")
+    @Query(
+        """
+        UPDATE alert_bundles
+        SET hasPostedNotification = 1,
+            statusReason = CASE
+                WHEN statusReason LIKE 'Removed by system or another app%' THEN ''
+                ELSE statusReason
+            END,
+            statusReasonAtMillis = CASE
+                WHEN statusReason LIKE 'Removed by system or another app%' THEN 0
+                ELSE statusReasonAtMillis
+            END
+        WHERE id = :bundleId
+        """
+    )
     suspend fun markPosted(bundleId: String)
 
     @Query(

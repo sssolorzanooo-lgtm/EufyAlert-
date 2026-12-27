@@ -106,21 +106,10 @@ class AlertBundlerRepository(
             accentHex = 0xFF14C8F8,
             enabled = true,
             windowSeconds = 60,
-            minEventsToBundle = 2,
+            minEventsToBundle = 1,
             thumbnailPriority = ThumbnailPriority.PRIORITY_ORDER,
-            autoNotify = true
-        ),
-        AppRuleEntity(
-            id = "rule_ring",
-            appName = "Ring",
-            packageName = "com.ringapp",
-            iconKey = AppIconKey.RING,
-            accentHex = 0xFF60A5FA,
-            enabled = false,
-            windowSeconds = 120,
-            minEventsToBundle = 2,
-            thumbnailPriority = ThumbnailPriority.PRIORITY_ORDER,
-            autoNotify = false
+            autoNotify = true,
+            showFullCollapsedImage = true
         ),
         AppRuleEntity(
             id = "rule_arlo",
@@ -132,7 +121,21 @@ class AlertBundlerRepository(
             windowSeconds = 90,
             minEventsToBundle = 3,
             thumbnailPriority = ThumbnailPriority.LATEST,
-            autoNotify = false
+            autoNotify = false,
+            showFullCollapsedImage = true
+        ),
+        AppRuleEntity(
+            id = "rule_ring",
+            appName = "Ring",
+            packageName = "com.ringapp",
+            iconKey = AppIconKey.RING,
+            accentHex = 0xFF60A5FA,
+            enabled = false,
+            windowSeconds = 120,
+            minEventsToBundle = 2,
+            thumbnailPriority = ThumbnailPriority.PRIORITY_ORDER,
+            autoNotify = false,
+            showFullCollapsedImage = true
         )
     )
 

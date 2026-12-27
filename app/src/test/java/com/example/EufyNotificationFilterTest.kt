@@ -22,7 +22,7 @@ class EufyNotificationFilterTest {
     @Test
     fun `default trigger words match requested list`() {
         assertEquals(
-            listOf("human", "person", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
+            listOf("human", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
             EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
         )
     }
@@ -184,8 +184,8 @@ class EufyNotificationFilterTest {
                 orderedPriorities = defaultDevices
             )
         )
-        // Newly added default trigger words: person, spotted, pet, vehicle -> BUNDLED
-        listOf("Person detected", "Spotted near gate", "Pet detected", "Vehicle approaching").forEach { caption ->
+        // Default trigger words: human, spotted, pet, vehicle -> BUNDLED
+        listOf("Human detected", "Spotted near gate", "Pet detected", "Vehicle approaching").forEach { caption ->
             assertTrue(
                 "Expected '$caption' to bundle with enabled device",
                 EufyNotificationFilter.shouldBundle(

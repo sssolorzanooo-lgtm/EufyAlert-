@@ -710,6 +710,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 compactGridLargeBundles = prefs.compactGridLargeBundles
             )
             if (posted) {
+                repository.markBundlePosted(sample.bundle.id)
                 _toasts.tryEmit(UiToast.Info("Summary notification sent — pull down your shade!"))
             } else {
                 val reason = notificationPublisher.getBlockReason() ?: "Allow notification permission first."

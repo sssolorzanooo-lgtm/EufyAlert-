@@ -21,22 +21,26 @@ class BundleTriggerWordsPersistenceTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = UserPreferencesRepository(context)
 
-        // Default values before any edits.
-        assertEquals(
-            EufyNotificationFilter.DEFAULT_TRIGGER_WORDS,
-            repo.preferences.first().bundleTriggerWords
-        )
+        try {
+            // Default values before any edits.
+            assertEquals(
+                EufyNotificationFilter.DEFAULT_TRIGGER_WORDS,
+                repo.preferences.first().bundleTriggerWords
+            )
 
-        // Add custom phrase and remove a default, then read via a fresh repository instance.
-        val updated = listOf("human", "at the door", "door, bell")
-        repo.setBundleTriggerWords(updated)
-        val reopenedRepo = UserPreferencesRepository(context)
-        assertEquals(updated, reopenedRepo.preferences.first().bundleTriggerWords)
+            // Add custom phrase and remove a default, then read via a fresh repository instance.
+            val updated = listOf("human", "at the door", "door, bell")
+            repo.setBundleTriggerWords(updated)
+            val reopenedRepo = UserPreferencesRepository(context)
+            assertEquals(updated, reopenedRepo.preferences.first().bundleTriggerWords)
 
-        // Removing all words persists an empty list instead of reverting to defaults.
-        reopenedRepo.setBundleTriggerWords(emptyList())
-        val afterEmptyRestart = UserPreferencesRepository(context)
-        assertEquals(emptyList<String>(), afterEmptyRestart.preferences.first().bundleTriggerWords)
+            // Removing all words persists an empty list instead of reverting to defaults.
+            reopenedRepo.setBundleTriggerWords(emptyList())
+            val afterEmptyRestart = UserPreferencesRepository(context)
+            assertEquals(emptyList<String>(), afterEmptyRestart.preferences.first().bundleTriggerWords)
+        } finally {
+            repo.setBundleTriggerWords(EufyNotificationFilter.DEFAULT_TRIGGER_WORDS)
+        }
     }
 
     @Test
