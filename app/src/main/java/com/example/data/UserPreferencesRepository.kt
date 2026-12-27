@@ -1,0 +1,179 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.notifications.EufyNotificationFilter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+
+private val Context.alertFoldDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "alertfold_prefs"
+)
+
+data class UserPreferences(
+    val defaultWindowSeconds: Int = 60,
+    val autoNotifyEnabled: Boolean = true,
+    val hasRequestedNotificationPermission: Boolean = false,
+    val thumbnailSettleSeconds: Int = 5,
+    val autoDismissOriginals: Boolean = true,
+    val continueBundleWindowSeconds: Int = 180,
+    val autoDeleteDays: Int = 7,
+    val maxShadeExtraRows: Int = 6,
+    val showNotifOverflowLink: Boolean = true,
+    val compactGridLargeBundles: Boolean = false,
+    val hasCompletedInitialSetup: Boolean = false,
+    val bundleTriggerWords: List<String> = EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
+)
+
+class UserPreferencesRepository(private val context: Context) {
+    private object Keys {
+        val DEFAULT_WINDOW_SECONDS = intPreferencesKey("default_window_seconds")
+        val AUTO_NOTIFY_ENABLED = booleanPreferencesKey("auto_notify_enabled")
+        val HAS_REQUESTED_NOTIF_PERM = booleanPreferencesKey("has_requested_notif_perm")
+        val THUMBNAIL_SETTLE_SECONDS = intPreferencesKey("thumbnail_settle_seconds")
+        val AUTO_DISMISS_ORIGINALS = booleanPreferencesKey("auto_dismiss_originals")
+        val CONTINUE_BUNDLE_WINDOW_SECONDS = intPreferencesKey("continue_bundle_window_seconds")
+        val AUTO_DELETE_DAYS = intPreferencesKey("auto_delete_days")
+        val MAX_SHADE_EXTRA_ROWS = intPreferencesKey("max_shade_extra_rows")
+        val SHOW_NOTIF_OVERFLOW_LINK = booleanPreferencesKey("show_notif_overflow_link")
+        val COMPACT_GRID_LARGE_BUNDLES = booleanPreferencesKey("compact_grid_large_bundles")
+        val HAS_COMPLETED_INITIAL_SETUP = booleanPreferencesKey("has_completed_initial_setup")
+        val BUNDLE_TRIGGER_WORDS = stringPreferencesKey("bundle_trigger_words")
+    }
+
+    val preferences: Flow<UserPreferences> = context.alertFoldDataStore.data.map { prefs ->
+        val rawTriggers = prefs[Keys.BUNDLE_TRIGGER_WORDS]
+        val triggerWords = if (rawTriggers == null) {
+            EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
+        } else {
+            decodeTriggerWords(rawTriggers)
+        }
+        UserPreferences(
+            defaultWindowSeconds = prefs[Keys.DEFAULT_WINDOW_SECONDS] ?: 60,
+            autoNotifyEnabled = prefs[Keys.AUTO_NOTIFY_ENABLED] ?: true,
+            hasRequestedNotificationPermission = prefs[Keys.HAS_REQUESTED_NOTIF_PERM] ?: false,
+            thumbnailSettleSeconds = prefs[Keys.THUMBNAIL_SETTLE_SECONDS] ?: 5,
+            autoDismissOriginals = prefs[Keys.AUTO_DISMISS_ORIGINALS] ?: true,
+            continueBundleWindowSeconds = (prefs[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] ?: 180)
+                .coerceIn(60, 600),
+            autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: 7).coerceAtLeast(0),
+            maxShadeExtraRows = (prefs[Keys.MAX_SHADE_EXTRA_ROWS] ?: 6).coerceIn(2, 12),
+            showNotifOverflowLink = prefs[Keys.SHOW_NOTIF_OVERFLOW_LINK] ?: true,
+            compactGridLargeBundles = prefs[Keys.COMPACT_GRID_LARGE_BUNDLES] ?: false,
+            hasCompletedInitialSetup = prefs[Keys.HAS_COMPLETED_INITIAL_SETUP] ?: false,
+            bundleTriggerWords = triggerWords
+        )
+    }
+
+    suspend fun setDefaultWindowSeconds(seconds: Int) {
+        context.alertFoldDataStore.edit { it[Keys.DEFAULT_WINDOW_SECONDS] = seconds }
+    }
+
+    suspend fun setAutoNotifyEnabled(enabled: Boolean) {
+        context.alertFoldDataStore.edit { it[Keys.AUTO_NOTIFY_ENABLED] = enabled }
+    }
+
+    suspend fun setHasRequestedNotificationPermission(requested: Boolean) {
+        context.alertFoldDataStore.edit { it[Keys.HAS_REQUESTED_NOTIF_PERM] = requested }
+    }
+
+    suspend fun setThumbnailSettleSeconds(seconds: Int) {
+        context.alertFoldDataStore.edit { it[Keys.THUMBNAIL_SETTLE_SECONDS] = seconds }
+    }
+
+    suspend fun setAutoDismissOriginals(enabled: Boolean) {
+        context.alertFoldDataStore.edit { it[Keys.AUTO_DISMISS_ORIGINALS] = enabled }
+    }
+
+    suspend fun setContinueBundleWindowSeconds(seconds: Int) {
+        val snapped = ((seconds.coerceIn(60, 600) + 15) / 30) * 30
+        context.alertFoldDataStore.edit {
+            it[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] = snapped.coerceIn(60, 600)
+        }
+    }
+
+    suspend fun setAutoDeleteDays(days: Int) {
+        context.alertFoldDataStore.edit {
+            it[Keys.AUTO_DELETE_DAYS] = days.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setMaxShadeExtraRows(rows: Int) {
+        context.alertFoldDataStore.edit {
+            it[Keys.MAX_SHADE_EXTRA_ROWS] = rows.coerceIn(2, 12)
+        }
+    }
+
+    suspend fun setShowNotifOverflowLink(enabled: Boolean) {
+        context.alertFoldDataStore.edit {
+            it[Keys.SHOW_NOTIF_OVERFLOW_LINK] = enabled
+        }
+    }
+
+    suspend fun setCompactGridLargeBundles(enabled: Boolean) {
+        context.alertFoldDataStore.edit {
+            it[Keys.COMPACT_GRID_LARGE_BUNDLES] = enabled
+        }
+    }
+
+    suspend fun setHasCompletedInitialSetup(completed: Boolean) {
+        context.alertFoldDataStore.edit {
+            it[Keys.HAS_COMPLETED_INITIAL_SETUP] = completed
+        }
+    }
+
+    suspend fun setBundleTriggerWords(words: List<String>) {
+        val normalized = EufyNotificationFilter.normalizeTriggerWords(words)
+        context.alertFoldDataStore.edit {
+            it[Keys.BUNDLE_TRIGGER_WORDS] = encodeTriggerWords(normalized)
+        }
+    }
+
+    suspend fun restorePreferences(prefs: UserPreferences) {
+        context.alertFoldDataStore.edit { store ->
+            store[Keys.DEFAULT_WINDOW_SECONDS] = prefs.defaultWindowSeconds.coerceAtLeast(1)
+            store[Keys.AUTO_NOTIFY_ENABLED] = prefs.autoNotifyEnabled
+            store[Keys.HAS_REQUESTED_NOTIF_PERM] = prefs.hasRequestedNotificationPermission
+            store[Keys.THUMBNAIL_SETTLE_SECONDS] = prefs.thumbnailSettleSeconds.coerceIn(1, 30)
+            store[Keys.AUTO_DISMISS_ORIGINALS] = prefs.autoDismissOriginals
+            val snappedContinue = ((prefs.continueBundleWindowSeconds.coerceIn(60, 600) + 15) / 30) * 30
+            store[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] = snappedContinue.coerceIn(60, 600)
+            store[Keys.AUTO_DELETE_DAYS] = prefs.autoDeleteDays.coerceAtLeast(0)
+            store[Keys.MAX_SHADE_EXTRA_ROWS] = prefs.maxShadeExtraRows.coerceIn(2, 12)
+            store[Keys.SHOW_NOTIF_OVERFLOW_LINK] = prefs.showNotifOverflowLink
+            store[Keys.COMPACT_GRID_LARGE_BUNDLES] = prefs.compactGridLargeBundles
+            store[Keys.HAS_COMPLETED_INITIAL_SETUP] = prefs.hasCompletedInitialSetup
+            store[Keys.BUNDLE_TRIGGER_WORDS] = encodeTriggerWords(
+                EufyNotificationFilter.normalizeTriggerWords(prefs.bundleTriggerWords)
+            )
+        }
+    }
+
+    companion object {
+        fun encodeTriggerWords(words: List<String>): String {
+            val array = JSONArray()
+            EufyNotificationFilter.normalizeTriggerWords(words).forEach { array.put(it) }
+            return array.toString()
+        }
+
+        fun decodeTriggerWords(raw: String): List<String> = runCatching {
+            val array = JSONArray(raw)
+            val list = buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i)
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+            EufyNotificationFilter.normalizeTriggerWords(list)
+        }.getOrElse {
+            EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
+        }
+    }
+}

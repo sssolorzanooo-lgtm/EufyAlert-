@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">EufyAlert</string>
+    <string name="listener_service_label">EufyAlert Notification Summarizer</string>
+
+    <!-- Navigation -->
+    <string name="nav_bundles">Bundles</string>
+    <string name="nav_simulate">Simulate</string>
+    <string name="nav_rules">Rules</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Notification Channels -->
+    <string name="channel_bundled_alerts_name">Summarized Camera Alerts</string>
+    <string name="channel_bundled_alerts_desc">Grouped motion alert summaries showing the highest-priority camera thumbnail.</string>
+    <string name="notif_action_open_app">Open App</string>
+    <string name="notif_action_view_timeline">View Timeline</string>
+    <string name="notif_action_dismiss">Dismiss</string>
+
+    <!-- Bundles Screen -->
+    <string name="bundles_header_subtitle">Bundles camera alerts together.</string>
+    <string name="bundles_empty_title">Waiting for security alerts</string>
+    <string name="bundles_empty_body">No events yet. Incoming notifications from your enabled apps will fold cleanly into a single expandable summary here.</string>
+    <string name="bundles_empty_cta">Open Rules &amp; Order</string>
+    <string name="action_expand_timeline">Expand timeline</string>
+    <string name="action_collapse_timeline">Hide timeline</string>
+    <string name="action_open_app">Open App</string>
+    <string name="action_reapply_priority">Apply Order</string>
+    <string name="action_summarize_now">Fold Now</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_set_cover">Use as Cover</string>
+    <string name="badge_manual_cover">Pinned Cover</string>
+    <string name="badge_collecting">Bundling window</string>
+
+    <!-- Simulate Screen -->
+    <string name="simulate_title">Burst Lab</string>
+    <string name="simulate_subtitle">Pick your own photos and tag device titles to preview how your Device Order selects the cover thumbnail.</string>
+    <string name="simulate_custom_title">Custom Notification Burst</string>
+    <string name="simulate_custom_desc">Pick 2–4 photos via the private Android Photo Picker and assign notification titles (cameras, door sensors, alarms, etc.) to preview how your priority list selects the cover.</string>
+    <string name="simulate_pick_photos">Pick Photos</string>
+    <string name="simulate_run_scenario">Fold Burst</string>
+
+    <!-- Rules Screen -->
+    <string name="rules_title">Rules &amp; Order</string>
+    <string name="rules_subtitle">Set which notification title wins the cover thumbnail and how long each app groups alerts.</string>
+    <string name="rules_add_rule">Add Rule</string>
+    <string name="rules_add_camera">Add Device</string>
+    <string name="rules_save">Save Rule</string>
+    <string name="rules_cancel">Cancel</string>
+    <string name="rules_show_full_collapsed_image">Show whole picture when collapsed</string>
+    <string name="rules_pick_installed_app">Choose from installed apps</string>
+    <string name="installed_apps_picker_title">Installed Apps</string>
+    <string name="installed_apps_picker_subtitle">Pick an app to auto-fill its name and package name. You can edit both afterward.</string>
+    <string name="installed_apps_search_hint">Search apps or package name</string>
+    <string name="installed_apps_empty">No installed apps found.</string>
+    <string name="installed_apps_no_match">No apps match your search.</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Hub Settings</string>
+    <string name="settings_subtitle">Notifications, bundle history, backup, and compliance details.</string>
+    <string name="settings_notif_title">System Notifications</string>
+    <string name="settings_grant_permission">Allow Notifications</string>
+    <string name="settings_send_test">Send Shade Preview</string>
+    <string name="settings_compliance_title">Local Listener Mode (Personal APK)</string>
+    <string name="settings_compliance_body">EufyAlert listens only to enabled apps in your App Rules using Android Notification Access, waits up to your settle delay for each alert\'s thumbnail, keeps originals visible during the bundling window, and clears them only after the summary notification posts. Zero internet access, cloud calls, or broad storage permissions are used. (Note: NotificationListenerService is intended for personal/sideloaded APKs, not Google Play Creator Program distribution.)</string>
+    <string name="settings_priority_title">Device Priority Order</string>
+    <string name="settings_priority_body">Thumbnails are chosen automatically by matching the notification title (cameras, door sensors, motion sensors, alarms, etc.) against your ordered list—no cloud service, API key, or internet required.</string>
+    <string name="settings_clear_history">Clear Dismissed History</string>
+    <string name="settings_backup_title">Backup and Restore</string>
+    <string name="settings_backup_body">Saves and restores your device order, app rules, and all settings (bundles are not included).</string>
+    <string name="settings_trigger_words_title">Bundle trigger words</string>
+    <string name="settings_trigger_words_body">Real Eufy notifications bundle only when they match an enabled device name and include at least one word or phrase below (whole words, ignoring case and device names).</string>
+    <string name="settings_trigger_words_empty">List is empty — no real Eufy notifications will be bundled.</string>
+    <string name="settings_trigger_words_hint">Add word or phrase</string>
+    <string name="settings_disclaimer_title">Local Listener Disclaimer</string>
+    <string name="settings_save_thumbnail_title">Save Thumbnail</string>
+    <string name="settings_save_thumbnail_subtitle">Documents/EufyAlert/Thumbnails</string>
+    <string name="save_thumbnail_dialog_title">Save Bundle Thumbnails</string>
+    <string name="save_thumbnail_dialog_subtitle">Saved at original resolution and aspect ratio in Documents/EufyAlert/Thumbnails.</string>
+    <string name="save_thumbnail_empty_title">No cached thumbnails yet</string>
+    <string name="save_thumbnail_empty_body">Pictures from camera alerts and simulated bursts will show up here so you can save them for testing.</string>
+    <string name="save_thumbnail_saved_label">Saved</string>
+    <string name="save_thumbnail_save_selected">Save selected (%1$d)</string>
+    <string name="settings_compact_grid_title">Compact grid for large bundles</string>
+    <string name="settings_compact_grid_body">For 7+ total events, replaces the row list with a 3×3 thumbnail grid (up to 8 newest plus \"+N more\" at 11+). Keeps 1–6 events as a list.</string>
+</resources>

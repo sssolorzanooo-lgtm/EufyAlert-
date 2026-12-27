@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Clean monochrome open circular dial ring (+25% larger) with tighter upper-right opening -->
+    <path
+        android:pathData="M18.82,4.69 A10.0,10.0 0 1,0 21.99,11.48"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.9" />
+    <!-- Crisp diagonal inner pulse arm centered in the gap with clean separation from both ends -->
+    <path
+        android:pathData="M12,12 L18.98,8.75"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+</vector>
