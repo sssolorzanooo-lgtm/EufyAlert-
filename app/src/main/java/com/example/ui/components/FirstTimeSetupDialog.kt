@@ -33,11 +33,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -47,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,10 +106,16 @@ fun FirstTimeSetupDialog(
     onMoveCameraTitle: (String, Boolean) -> Unit,
     onDeleteCameraTitle: (CameraPriorityEntity) -> Unit,
     onRestoreFromFile: () -> Unit,
-    onFinishSetup: () -> Unit
+    onFinishSetup: () -> Unit,
+    isIgnoringBatteryOptimizations: Boolean = false,
+    hasPromptedBatteryOptimization: Boolean = false,
+    onRequestBatteryOptimization: () -> Unit = {},
+    onDismissBatteryOptimizationPrompt: () -> Unit = {}
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var showRestrictedGuide by remember { mutableStateOf(false) }
+    var showBatteryOptExplainDialog by rememberSaveable { mutableStateOf(false) }
+    var hasAutoShownBatteryPrompt by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -117,11 +123,88 @@ fun FirstTimeSetupDialog(
         onPermissionResult()
     }
 
+    LaunchedEffect(
+        step,
+        hasNotificationAccess,
+        isIgnoringBatteryOptimizations,
+        hasPromptedBatteryOptimization
+    ) {
+        if (
+            step == 0 &&
+            hasNotificationAccess &&
+            !isIgnoringBatteryOptimizations &&
+            !hasPromptedBatteryOptimization &&
+            !hasAutoShownBatteryPrompt
+        ) {
+            hasAutoShownBatteryPrompt = true
+            showBatteryOptExplainDialog = true
+        } else if (isIgnoringBatteryOptimizations) {
+            showBatteryOptExplainDialog = false
+        }
+    }
+
     if (showRestrictedGuide) {
         RestrictedSettingsGuideDialog(
             onOpenAppInfo = { NotificationAccessHelper.openAppInfoSettings(context) },
             onOpenNotificationAccess = onOpenNotificationAccess,
             onDismiss = { showRestrictedGuide = false }
+        )
+    }
+
+    if (showBatteryOptExplainDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showBatteryOptExplainDialog = false
+                onDismissBatteryOptimizationPrompt()
+            },
+            containerColor = SlateSurface,
+            title = {
+                Text(
+                    text = stringResource(R.string.battery_opt_dialog_title),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.battery_opt_explanation),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBatteryOptExplainDialog = false
+                        onRequestBatteryOptimization()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SignalAmber,
+                        contentColor = ObsidianCanvas
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("battery_optimization_continue_button")
+                ) {
+                    Text(stringResource(R.string.battery_opt_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showBatteryOptExplainDialog = false
+                        onDismissBatteryOptimizationPrompt()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("battery_optimization_not_now_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.battery_opt_not_now),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            modifier = Modifier.testTag("battery_optimization_explain_dialog")
         )
     }
 
@@ -260,34 +343,6 @@ fun FirstTimeSetupDialog(
                         inlineHelpTestTag = "setup_popup_restricted_help_button",
                         onInlineHelpClick = { showRestrictedGuide = true },
                         modifier = Modifier.testTag("setup_popup_notification_access")
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    SetupPopupStepRow(
-                        icon = Icons.Rounded.FormatListNumbered,
-                        title = "Device Title Order",
-                        subtitle = cameraOrderPreview.ifBlank { "Add your device notification titles" },
-                        isComplete = cameraOrderPreview.isNotBlank(),
-                        actionLabel = "Edit",
-                        onAction = onEditDeviceOrder,
-                        modifier = Modifier.testTag("setup_popup_device_order")
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    SetupPopupStepRow(
-                        icon = Icons.Rounded.Tune,
-                        title = "App Bundling Rules",
-                        subtitle = if (activeRulesCount > 0) {
-                            "$activeRulesCount active rule${if (activeRulesCount == 1) "" else "s"} ready"
-                        } else {
-                            "Enable Eufy Security or another app rule"
-                        },
-                        isComplete = activeRulesCount > 0,
-                        actionLabel = "Set Up",
-                        onAction = onEditAppRules,
-                        modifier = Modifier.testTag("setup_popup_app_rules")
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))

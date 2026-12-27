@@ -12,10 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -56,6 +58,7 @@ import com.example.notifications.EXTRA_BUNDLE_ID
 import com.example.ui.AppTab
 import com.example.ui.MainViewModel
 import com.example.ui.UiToast
+import com.example.ui.components.AppUpdateBanner
 import com.example.ui.components.FirstTimeSetupDialog
 import com.example.ui.components.FrameInspectorSheet
 import com.example.ui.components.SaveThumbnailSheet
@@ -248,11 +251,38 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                     contentAlignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    val contentModifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 680.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                    ) {
+                        val contentModifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
 
-                    when (state.currentTab) {
+                        val bannerRelease = state.updateBannerRelease
+                        if (bannerRelease != null) {
+                            AppUpdateBanner(
+                                release = bannerRelease,
+                                onUpdate = {
+                                    viewModel.downloadAndInstallUpdate(
+                                        release = bannerRelease,
+                                        openSettingsTab = true
+                                    )
+                                },
+                                onLater = {
+                                    viewModel.dismissUpdateBanner(bannerRelease.buildNumber)
+                                },
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 10.dp,
+                                    bottom = 2.dp
+                                )
+                            )
+                        }
+
+                        when (state.currentTab) {
                         AppTab.BUNDLES -> BundlesScreen(
                             bundles = state.bundles,
                             activeRulesCount = state.activeRulesCount,
@@ -281,6 +311,8 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onGoToRules = { viewModel.selectTab(AppTab.RULES) },
                             onClearAllBundles = viewModel::clearAllBundles,
                             ringerIconKey = state.preferences.ringerIconKey,
+                            expandedDayKeys = state.expandedDayKeys,
+                            onToggleDayExpanded = viewModel::toggleDayExpanded,
                             modifier = contentModifier
                         )
                         AppTab.SIMULATE -> SimulateScreen(
@@ -339,8 +371,19 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onClearDiagnosticLog = viewModel::clearDiagnosticLog,
                             onDiagnosticLogCopied = viewModel::notifyDiagnosticLogCopied,
                             onSelectRingerIcon = viewModel::setRingerIconKey,
+                            isIgnoringBatteryOptimizations = state.isIgnoringBatteryOptimizations,
+                            onRequestBatteryOptimization = viewModel::requestBatteryOptimizationFromSettings,
+                            updateStatus = state.updateStatus,
+                            onCheckForUpdates = viewModel::checkForUpdatesManually,
+                            onDownloadUpdate = { release ->
+                                viewModel.downloadAndInstallUpdate(release, openSettingsTab = false)
+                            },
+                            onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
+                            onInstallDownloadedUpdate = viewModel::installDownloadedUpdate,
+                            scrollToUpdatesToken = state.scrollToUpdatesToken,
                             modifier = contentModifier
                         )
+                        }
                     }
                 }
             }
@@ -373,7 +416,11 @@ fun EufyAlertApp(viewModel: MainViewModel) {
             onMoveCameraTitle = viewModel::moveCameraTitle,
             onDeleteCameraTitle = viewModel::deleteCameraTitle,
             onRestoreFromFile = viewModel::requestRestoreFilePicker,
-            onFinishSetup = viewModel::completeInitialSetup
+            onFinishSetup = viewModel::completeInitialSetup,
+            isIgnoringBatteryOptimizations = state.isIgnoringBatteryOptimizations,
+            hasPromptedBatteryOptimization = state.preferences.hasPromptedBatteryOptimization,
+            onRequestBatteryOptimization = viewModel::requestBatteryOptimizationFromSetup,
+            onDismissBatteryOptimizationPrompt = viewModel::dismissBatteryOptimizationPrompt
         )
     }
 

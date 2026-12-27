@@ -1,24 +1,51 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="16dp"
     android:height="16dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Outer concentric gold ripple ring -->
+    <!-- Outer soft golden pulse halo -->
     <path
-        android:pathData="M12.0,2.8 C17.1,2.8 21.2,6.9 21.2,12.0 C21.2,17.1 17.1,21.2 12.0,21.2 C6.9,21.2 2.8,17.1 2.8,12.0 C2.8,6.9 6.9,2.8 12.0,2.8 Z"
-        android:strokeAlpha="0.55"
-        android:strokeColor="#FFFFD54F"
-        android:strokeWidth="1.5" />
+        android:fillColor="#38FFD54F"
+        android:pathData="M12.0,2.2 C17.4,2.2 21.8,6.6 21.8,12.0 C21.8,17.4 17.4,21.8 12.0,21.8 C6.6,21.8 2.2,17.4 2.2,12.0 C2.2,6.6 6.6,2.2 12.0,2.2 Z"
+        android:strokeColor="#FFFFCA28"
+        android:strokeAlpha="0.72"
+        android:strokeWidth="1.25" />
 
-    <!-- Middle glowing button ring -->
+    <!-- Dimensional golden outer ring -->
     <path
-        android:fillColor="#40FFD54F"
-        android:pathData="M12.0,6.2 C15.2,6.2 17.8,8.8 17.8,12.0 C17.8,15.2 15.2,17.8 12.0,17.8 C8.8,17.8 6.2,15.2 6.2,12.0 C6.2,8.8 8.8,6.2 12.0,6.2 Z"
-        android:strokeColor="#FFFFD54F"
-        android:strokeWidth="1.8" />
+        android:pathData="M12.0,5.2 C15.8,5.2 18.8,8.2 18.8,12.0 C18.8,15.8 15.8,18.8 12.0,18.8 C8.2,18.8 5.2,15.8 5.2,12.0 C5.2,8.2 8.2,5.2 12.0,5.2 Z"
+        android:strokeColor="#FF8D5500"
+        android:strokeWidth="0.65">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="18.5"
+                android:endY="18.5"
+                android:startX="5.5"
+                android:startY="5.5"
+                android:type="linear">
+                <item android:color="#FFFFF176" android:offset="0.0" />
+                <item android:color="#FFFFB300" android:offset="0.58" />
+                <item android:color="#FFBF6B00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Solid center doorbell press dot -->
+    <!-- Glowing convex center button orb -->
     <path
-        android:fillColor="#FFFFD54F"
-        android:pathData="M12.0,9.5 C13.4,9.5 14.5,10.6 14.5,12.0 C14.5,13.4 13.4,14.5 12.0,14.5 C10.6,14.5 9.5,13.4 9.5,12.0 C9.5,10.6 10.6,9.5 12.0,9.5 Z" />
+        android:pathData="M12.0,7.5 C14.5,7.5 16.5,9.5 16.5,12.0 C16.5,14.5 14.5,16.5 12.0,16.5 C9.5,16.5 7.5,14.5 7.5,12.0 C7.5,9.5 9.5,7.5 12.0,7.5 Z"
+        android:strokeColor="#AAFFFDE7"
+        android:strokeWidth="0.6">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="10.4"
+                android:centerY="10.1"
+                android:gradientRadius="6.0"
+                android:type="radial">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFFFEE58" android:offset="0.38" />
+                <item android:color="#FFFFA000" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

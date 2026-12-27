@@ -243,4 +243,79 @@ class RingerIconSelectionTest {
         composeTestRule.onNodeWithTag("bundle_collapsed_ringing_icon_bundle_ui_ring", useUnmergedTree = true)
             .assertIsDisplayed()
     }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `ringer icon change silently updates only showing notification and never recreates removed one`() = runBlocking {
+        val now = 1_760_000_000_000L
+        fun makeRingingBundle(id: String, notifId: Int): BundleWithEvents {
+            val event = CameraEventEntity(
+                id = "ev_$id",
+                bundleId = id,
+                cameraZone = "Doorbell",
+                caption = "Someone is ringing",
+                imageRef = "",
+                capturedAtMillis = now,
+                priorityRank = 1
+            )
+            val bundle = AlertBundleEntity(
+                id = id,
+                ruleId = "rule_eufy",
+                appName = "Eufy Security",
+                packageName = "com.oceanwing.battery.cam",
+                title = "Ringing Doorbell",
+                movementSummary = "",
+                selectionRationale = "",
+                status = BundleStatus.READY,
+                startedAtMillis = now,
+                updatedAtMillis = now,
+                bestEventId = event.id,
+                notificationId = notifId,
+                hasPostedNotification = true,
+                isSwiped = false
+            )
+            return BundleWithEvents(bundle = bundle, events = listOf(event))
+        }
+
+        val showing = makeRingingBundle("bundle_showing", 9501)
+        val removed = makeRingingBundle("bundle_removed", 9502)
+        val publisher = LocalNotificationPublisher(context)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val parent = FrameLayout(context)
+
+        // Initially post both with the default icon
+        assertTrue(publisher.publishBundleNotification(showing, ringerIconKey = RingerIconOption.FINGER.key))
+        assertTrue(publisher.publishBundleNotification(removed, ringerIconKey = RingerIconOption.FINGER.key))
+        assertEquals(setOf(9501, 9502), nm.activeNotifications.map { it.id }.toSet())
+
+        // Simulate the second notification being removed externally / lost / cleared
+        nm.cancel(9502)
+        assertEquals(setOf(9501), nm.activeNotifications.map { it.id }.toSet())
+
+        // Switch ringer icon — only the showing notification must update, and silently
+        val updatedIds = publisher.updateActiveRingingNotificationsForIcon(
+            bundles = listOf(showing, removed),
+            ringerIconKey = RingerIconOption.BELL.key
+        )
+
+        assertEquals(listOf(showing.bundle.id), updatedIds)
+        val activeAfter = nm.activeNotifications
+        assertEquals(setOf(9501), activeAfter.map { it.id }.toSet())
+
+        val updatedNotif = activeAfter.first { it.id == 9501 }.notification
+        assertTrue(
+            "Updated notification must be silent (onlyAlertOnce)",
+            (updatedNotif.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE) != 0
+        )
+        assertEquals(android.app.Notification.PRIORITY_DEFAULT, updatedNotif.priority)
+
+        val collapsedIcon = updatedNotif.contentView.apply(context, parent)
+            .findViewById<ImageView>(R.id.notif_ringing_icon)
+        val expandedIcon = updatedNotif.bigContentView.apply(context, parent)
+            .findViewById<ImageView>(R.id.notif_ringing_icon)
+        assertEquals(View.VISIBLE, collapsedIcon.visibility)
+        assertEquals(View.VISIBLE, expandedIcon.visibility)
+        assertEquals(RingerIconOption.BELL.drawableRes, Shadows.shadowOf(collapsedIcon.drawable).createdFromResId)
+        assertEquals(RingerIconOption.BELL.drawableRes, Shadows.shadowOf(expandedIcon.drawable).createdFromResId)
+    }
 }

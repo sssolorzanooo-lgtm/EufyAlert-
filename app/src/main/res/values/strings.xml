@@ -113,4 +113,31 @@
     <string name="restricted_guide_tip">Tip: On some phones (such as Samsung or Pixel), \"Allow restricted settings\" only appears in the ⋮ menu after you tap the greyed-out toggle once in Step 1.</string>
     <string name="restricted_guide_open_app_info">Open App Info</string>
     <string name="restricted_guide_open_notif_access">Open Notification Access</string>
+
+    <!-- Battery optimization -->
+    <string name="battery_opt_dialog_title">Allow Background Use</string>
+    <string name="battery_opt_explanation">This lets the app bundle alerts reliably in the background.</string>
+    <string name="battery_opt_continue">Continue</string>
+    <string name="battery_opt_not_now">Not now</string>
+    <string name="settings_battery_opt_allowed">Background use: Allowed</string>
+    <string name="settings_battery_opt_not_allowed">Background use: Not allowed</string>
+    <string name="settings_battery_opt_allow_button">Allow Background Use</string>
+    <string name="settings_battery_opt_manage_button">Battery Settings</string>
+
+    <!-- App updates -->
+    <string name="settings_updates_title">App updates</string>
+    <string name="settings_updates_check_button">Check for updates</string>
+    <string name="settings_updates_checking">Checking GitHub Releases…</string>
+    <string name="settings_updates_up_to_date">You\'re on the latest version (build %1$d).</string>
+    <string name="settings_updates_no_release">No release published yet.</string>
+    <string name="settings_updates_available">New version available: build %1$d</string>
+    <string name="settings_updates_download_install">Update</string>
+    <string name="settings_updates_later">Later</string>
+    <string name="settings_updates_install_button">Install update</string>
+    <string name="settings_updates_allow_installs_button">Allow installs</string>
+    <string name="settings_updates_needs_permission">To install updates, allow EufyAlert to install unknown apps in Settings, then tap Install update.</string>
+    <string name="settings_updates_no_internet">No internet connection. Check your network and try again.</string>
+    <string name="settings_updates_download_failed">Download failed. Check your connection and try again.</string>
+    <string name="settings_updates_installer_failed">Could not open Android\'s installer for this update.</string>
+    <string name="update_banner_title">Update available · build %1$d</string>
 </resources>

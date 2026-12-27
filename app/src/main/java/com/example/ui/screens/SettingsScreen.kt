@@ -25,11 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -63,6 +66,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,14 +80,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.DiagnosticLogger
 import com.example.data.UserPreferences
 import com.example.notifications.NotificationAccessHelper
+import com.example.ui.components.AppUpdatesSettingsCard
 import com.example.ui.components.BundleTriggerWordsCard
 import com.example.ui.components.RestrictedSettingsGuideDialog
 import com.example.ui.components.RingerIconPickerCard
 import com.example.ui.components.formatWindowDuration
+import com.example.updates.AppReleaseInfo
+import com.example.updates.AppUpdateStatus
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.ClearEmerald
@@ -128,9 +136,24 @@ fun SettingsScreen(
     onClearDiagnosticLog: () -> Unit = {},
     onDiagnosticLogCopied: (Boolean) -> Unit = {},
     onSelectRingerIcon: (String) -> Unit = {},
+    isIgnoringBatteryOptimizations: Boolean = false,
+    onRequestBatteryOptimization: () -> Unit = {},
+    updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (AppReleaseInfo) -> Unit = {},
+    onOpenInstallPermissionSettings: () -> Unit = {},
+    onInstallDownloadedUpdate: () -> Unit = {},
+    scrollToUpdatesToken: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollToUpdatesToken) {
+        if (scrollToUpdatesToken > 0) {
+            val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(lastIndex)
+        }
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
@@ -262,6 +285,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier
@@ -555,6 +579,88 @@ fun SettingsScreen(
                             text = stringResource(R.string.restricted_guide_link),
                             style = MaterialTheme.typography.labelMedium,
                             color = SignalAmber
+                        )
+                    }
+                }
+            }
+        }
+
+        // Background use / battery optimization card
+        item(key = "battery_optimization_card") {
+            val statusColor = if (isIgnoringBatteryOptimizations) ClearEmerald else AlertCoral
+            val borderColor = if (isIgnoringBatteryOptimizations) {
+                ClearEmerald.copy(alpha = 0.45f)
+            } else {
+                AlertCoral.copy(alpha = 0.5f)
+            }
+            Surface(
+                color = SlateSurface,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+                    .testTag("settings_battery_optimization_card")
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = if (isIgnoringBatteryOptimizations) {
+                                Icons.Rounded.BatteryChargingFull
+                            } else {
+                                Icons.Rounded.BatteryAlert
+                            },
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (isIgnoringBatteryOptimizations) {
+                                    R.string.settings_battery_opt_allowed
+                                } else {
+                                    R.string.settings_battery_opt_not_allowed
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = statusColor,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_battery_optimization_status")
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.battery_opt_explanation),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onRequestBatteryOptimization,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isIgnoringBatteryOptimizations) AmberContainer else SignalAmber,
+                            contentColor = if (isIgnoringBatteryOptimizations) SignalAmber else ObsidianCanvas
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("request_battery_optimization_button")
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isIgnoringBatteryOptimizations) {
+                                    R.string.settings_battery_opt_manage_button
+                                } else {
+                                    R.string.settings_battery_opt_allow_button
+                                }
+                            )
                         )
                     }
                 }
@@ -1376,6 +1482,18 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        item(key = "app_updates_card") {
+            AppUpdatesSettingsCard(
+                versionName = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                updateStatus = updateStatus,
+                onCheckForUpdates = onCheckForUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                onInstallDownloadedUpdate = onInstallDownloadedUpdate
+            )
         }
 
         item(key = "settings_bottom_spacer") {

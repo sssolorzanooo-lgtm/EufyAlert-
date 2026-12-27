@@ -134,10 +134,21 @@ fun BundlesScreen(
     onGoToRules: () -> Unit,
     onClearAllBundles: () -> Unit,
     ringerIconKey: String = RingerIconOption.DEFAULT.key,
+    expandedDayKeys: Set<String> = emptySet(),
+    onToggleDayExpanded: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val amberGlow = SignalAmber.copy(alpha = 0.07f)
     var showClearDialog by remember { mutableStateOf(false) }
+    val timeZone = java.util.TimeZone.getDefault()
+    val todayKey = BundleDayGrouping.formatDayKey(nowMillis, timeZone)
+    val dayGroups = remember(bundles, todayKey, timeZone.id) {
+        BundleDayGrouping.groupBundlesByDay(
+            bundles = bundles,
+            nowMillis = nowMillis,
+            timeZone = timeZone
+        )
+    }
 
     if (showClearDialog) {
         AlertDialog(
@@ -213,67 +224,82 @@ fun BundlesScreen(
 
         if (bundles.isEmpty()) {
             item(key = "empty_state") {
-                FreshSetupCard(
-                    onGoToRules = onGoToRules
-                )
+                FreshSetupCard()
             }
         } else {
-            items(
-                items = bundles,
-                key = { it.bundle.id }
-            ) { item ->
-                val dismissState = rememberSwipeToDismissBoxState()
-                LaunchedEffect(dismissState.currentValue) {
-                    if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart ||
-                        dismissState.currentValue == SwipeToDismissBoxValue.StartToEnd
-                    ) {
-                        onDismissBundle(item.bundle.id, item.bundle.title)
-                    }
-                }
-
-                SwipeToDismissBox(
-                    state = dismissState,
-                    backgroundContent = {
-                        val isDismissing = dismissState.targetValue != SwipeToDismissBoxValue.Settled
-                        val alignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
-                            Alignment.CenterStart
-                        } else Alignment.CenterEnd
-                        Box(
-                            contentAlignment = alignment,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (isDismissing) CoralContainer else GraphiteContainer)
-                                .padding(horizontal = 24.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = "Swipe to dismiss bundle",
-                                    tint = AlertCoral
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Dismiss bundle",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = AlertCoral
-                                )
+            dayGroups.forEach { group ->
+                val isGroupExpanded = group.isToday || group.dayKey in expandedDayKeys
+                item(key = "day_header_${group.dayKey}") {
+                    DayGroupHeader(
+                        group = group,
+                        isExpanded = isGroupExpanded,
+                        onToggle = {
+                            if (!group.isToday) {
+                                onToggleDayExpanded(group.dayKey)
                             }
                         }
-                    },
-                    content = {
-                        AlertBundleCard(
-                            item = item,
-                            nowMillis = nowMillis,
-                            ringerIconKey = ringerIconKey,
-                            onToggleExpand = { onToggleExpand(item.bundle.id, item.bundle.isExpanded) },
-                            onOpenApp = { onOpenApp(item.bundle.packageName, item.bundle.appName) },
-                            onReapplyPriority = { onReapplyPriority(item.bundle.id) },
-                            onInspectEvent = { ev -> onInspectEvent(item.bundle.id, ev) },
-                            onOpenEvent = { ev -> onOpenEvent(ev, item.bundle.packageName, item.bundle.appName) }
+                    )
+                }
+
+                if (isGroupExpanded) {
+                    items(
+                        items = group.bundles,
+                        key = { it.bundle.id }
+                    ) { item ->
+                        val dismissState = rememberSwipeToDismissBoxState()
+                        LaunchedEffect(dismissState.currentValue) {
+                            if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart ||
+                                dismissState.currentValue == SwipeToDismissBoxValue.StartToEnd
+                            ) {
+                                onDismissBundle(item.bundle.id, item.bundle.title)
+                            }
+                        }
+
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            backgroundContent = {
+                                val isDismissing = dismissState.targetValue != SwipeToDismissBoxValue.Settled
+                                val alignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                                    Alignment.CenterStart
+                                } else Alignment.CenterEnd
+                                Box(
+                                    contentAlignment = alignment,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(if (isDismissing) CoralContainer else GraphiteContainer)
+                                        .padding(horizontal = 24.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteSweep,
+                                            contentDescription = "Swipe to dismiss bundle",
+                                            tint = AlertCoral
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Dismiss bundle",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = AlertCoral
+                                        )
+                                    }
+                                }
+                            },
+                            content = {
+                                AlertBundleCard(
+                                    item = item,
+                                    nowMillis = nowMillis,
+                                    ringerIconKey = ringerIconKey,
+                                    onToggleExpand = { onToggleExpand(item.bundle.id, item.bundle.isExpanded) },
+                                    onOpenApp = { onOpenApp(item.bundle.packageName, item.bundle.appName) },
+                                    onReapplyPriority = { onReapplyPriority(item.bundle.id) },
+                                    onInspectEvent = { ev -> onInspectEvent(item.bundle.id, ev) },
+                                    onOpenEvent = { ev -> onOpenEvent(ev, item.bundle.packageName, item.bundle.appName) }
+                                )
+                            }
                         )
                     }
-                )
+                }
             }
         }
 
@@ -1370,76 +1396,140 @@ private fun TimelineEventRow(
 }
 
 @Composable
-private fun FreshSetupCard(
-    onGoToRules: () -> Unit
+private fun DayGroupHeader(
+    group: BundleDayGroup,
+    isExpanded: Boolean,
+    onToggle: () -> Unit
 ) {
+    val summary = BundleDayGrouping.formatDayCountsSummary(group.bundles.size, group.totalAlerts)
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "day_group_arrow_${group.dayKey}"
+    )
+
+    if (group.isToday) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 0.dp, start = 4.dp, end = 4.dp)
+                .testTag("day_header_${group.dayKey}")
+        ) {
+            Text(
+                text = group.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = SignalAmber,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("day_header_count_${group.dayKey}")
+            )
+        }
+    } else {
+        Surface(
+            color = SlateSurface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(
+                    1.dp,
+                    if (isExpanded) SignalAmber.copy(alpha = 0.4f) else SteelBorder,
+                    RoundedCornerShape(14.dp)
+                )
+                .clickable(onClick = onToggle)
+                .testTag("day_header_${group.dayKey}")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = group.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("day_header_count_${group.dayKey}")
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse ${group.label}" else "Expand ${group.label}",
+                    tint = if (isExpanded) SignalAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(arrowRotation)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreshSetupCard() {
     Surface(
         color = SlateSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
-            .border(1.dp, SteelBorder, RoundedCornerShape(22.dp))
+            .padding(top = 4.dp)
+            .border(1.dp, SteelBorder, RoundedCornerShape(16.dp))
+            .testTag("bundles_empty_state_card")
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 28.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(AmberContainer)
-                    .border(1.dp, SignalAmber.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .border(1.dp, SignalAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
                     contentDescription = null,
                     tint = SignalAmber,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.bundles_empty_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.bundles_empty_body),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onGoToRules,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SignalAmber,
-                    contentColor = ObsidianCanvas
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("empty_open_rules_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.bundles_empty_cta),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
         }
     }
 }

@@ -21,8 +21,15 @@ import com.example.data.ThumbnailExportManager
 import com.example.data.ThumbnailExportResult
 import com.example.data.UserPreferences
 import com.example.data.UserPreferencesRepository
+import com.example.BuildConfig
+import com.example.R
+import com.example.notifications.BatteryOptimizationHelper
 import com.example.notifications.LocalNotificationPublisher
 import com.example.notifications.NotificationAccessHelper
+import com.example.updates.AppReleaseInfo
+import com.example.updates.AppUpdateManager
+import com.example.updates.AppUpdateStatus
+import com.example.updates.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -75,6 +82,7 @@ data class MainUiState(
     val preferences: UserPreferences = UserPreferences(),
     val hasNotificationPermission: Boolean = false,
     val hasNotificationAccess: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
     val activeSimulation: ActiveSimulationState? = null,
     val selectedRuleIdForSim: String = "rule_eufy",
@@ -82,13 +90,21 @@ data class MainUiState(
     val inspectedEvent: CameraEventEntity? = null,
     val isPreferencesLoaded: Boolean = false,
     val isSetupPausedForRules: Boolean = false,
-    val preferredRulesSectionIndex: Int = 0
+    val preferredRulesSectionIndex: Int = 0,
+    val expandedDayKeys: Set<String> = emptySet(),
+    val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    val bannerDismissedForBuild: Int? = null,
+    val scrollToUpdatesToken: Int = 0
 ) {
     val activeRulesCount: Int get() = rules.count { it.enabled }
     val totalAlertsFolded: Int get() = bundles.sumOf { it.events.size }
     val notificationsSaved: Int get() = bundles.sumOf { (it.events.size - 1).coerceAtLeast(0) }
     val showFirstTimeSetup: Boolean
         get() = isPreferencesLoaded && !preferences.hasCompletedInitialSetup && !isSetupPausedForRules
+    val updateBannerRelease: AppReleaseInfo?
+        get() = (updateStatus as? AppUpdateStatus.UpdateAvailable)
+            ?.release
+            ?.takeIf { bannerDismissedForBuild != it.buildNumber }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -96,11 +112,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AlertBundlerRepository(database)
     private val prefsRepository = UserPreferencesRepository(application)
     private val notificationPublisher = LocalNotificationPublisher(application)
+    private val updateManager = AppUpdateManager()
 
     private val _currentTab = MutableStateFlow(AppTab.BUNDLES)
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
     private val _hasNotifPerm = MutableStateFlow(notificationPublisher.hasNotificationPermission())
     private val _hasNotifAccess = MutableStateFlow(NotificationAccessHelper.isNotificationAccessEnabled(application))
+    private val _isIgnoringBatteryOpt = MutableStateFlow(
+        BatteryOptimizationHelper.isIgnoringBatteryOptimizations(application)
+    )
     private val _activeSimulation = MutableStateFlow<ActiveSimulationState?>(null)
     private val _selectedRuleIdForSim = MutableStateFlow("rule_eufy")
     private val _inspectedBundleId = MutableStateFlow<String?>(null)
@@ -108,6 +128,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isPreferencesLoaded = MutableStateFlow(false)
     private val _isSetupPausedForRules = MutableStateFlow(false)
     private val _preferredRulesSectionIndex = MutableStateFlow(0)
+    private val _expandedDayKeys = MutableStateFlow<Set<String>>(emptySet())
+    private val _updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
+    private val _bannerDismissedForBuild = MutableStateFlow<Int?>(null)
+    private val _scrollToUpdatesToken = MutableStateFlow(0)
 
     private val _toasts = MutableSharedFlow<UiToast>(extraBufferCapacity = 8)
     val toasts: SharedFlow<UiToast> = _toasts.asSharedFlow()
@@ -131,20 +155,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         combine(
             prefsRepository.preferences,
             _hasNotifPerm,
-            _hasNotifAccess,
+            combine(_hasNotifAccess, _isIgnoringBatteryOpt) { access, battery -> access to battery },
             _nowMillis,
             _activeSimulation
-        ) { prefs, hasPerm, hasAccess, now, activeSim ->
-            TuplePrefs(prefs, hasPerm, hasAccess, now, activeSim)
+        ) { prefs, hasPerm, accessAndBattery, now, activeSim ->
+            TuplePrefs(prefs, hasPerm, accessAndBattery.first, accessAndBattery.second, now, activeSim)
         },
         combine(
             _selectedRuleIdForSim,
             _inspectedBundleId,
             _inspectedEvent,
             _isPreferencesLoaded,
-            combine(_isSetupPausedForRules, _preferredRulesSectionIndex) { paused, sectionIdx -> paused to sectionIdx }
-        ) { simRuleId, inspectedId, inspectedEv, prefsLoaded, setupFlags ->
-            TupleSetup(simRuleId, inspectedId, inspectedEv, prefsLoaded, setupFlags.first, setupFlags.second)
+            combine(
+                combine(
+                    _isSetupPausedForRules,
+                    _preferredRulesSectionIndex,
+                    _expandedDayKeys
+                ) { paused, sectionIdx, expandedDays -> Triple(paused, sectionIdx, expandedDays) },
+                combine(
+                    _updateStatus,
+                    _bannerDismissedForBuild,
+                    _scrollToUpdatesToken
+                ) { updateStatus, dismissedBuild, scrollToken ->
+                    Triple(updateStatus, dismissedBuild, scrollToken)
+                }
+            ) { setupFlags, updateFlags -> setupFlags to updateFlags }
+        ) { simRuleId, inspectedId, inspectedEv, prefsLoaded, combinedFlags ->
+            val setupFlags = combinedFlags.first
+            val updateFlags = combinedFlags.second
+            TupleSetup(
+                simRuleId,
+                inspectedId,
+                inspectedEv,
+                prefsLoaded,
+                setupFlags.first,
+                setupFlags.second,
+                setupFlags.third,
+                updateFlags.first,
+                updateFlags.second,
+                updateFlags.third
+            )
         }
     ) { first, second, extra ->
         MainUiState(
@@ -156,6 +206,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             preferences = second.prefs,
             hasNotificationPermission = second.hasNotifPerm,
             hasNotificationAccess = second.hasNotifAccess,
+            isIgnoringBatteryOptimizations = second.isIgnoringBatteryOpt,
             nowMillis = second.nowMillis,
             activeSimulation = second.activeSim,
             selectedRuleIdForSim = extra.simRuleId,
@@ -163,14 +214,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             inspectedEvent = extra.inspectedEvent,
             isPreferencesLoaded = extra.isPreferencesLoaded,
             isSetupPausedForRules = extra.isSetupPausedForRules,
-            preferredRulesSectionIndex = extra.preferredRulesSectionIndex
+            preferredRulesSectionIndex = extra.preferredRulesSectionIndex,
+            expandedDayKeys = extra.expandedDayKeys,
+            updateStatus = extra.updateStatus,
+            bannerDismissedForBuild = extra.bannerDismissedForBuild,
+            scrollToUpdatesToken = extra.scrollToUpdatesToken
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainUiState(
             hasNotificationPermission = notificationPublisher.hasNotificationPermission(),
-            hasNotificationAccess = NotificationAccessHelper.isNotificationAccessEnabled(application)
+            hasNotificationAccess = NotificationAccessHelper.isNotificationAccessEnabled(application),
+            isIgnoringBatteryOptimizations = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(application)
         )
     )
 
@@ -182,6 +238,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val retentionDays = initialPrefs.autoDeleteDays
             _isPreferencesLoaded.value = true
             pruneExpiredBundlesInternal(retentionDays, notifyUser = false)
+            if (AppUpdateManager.shouldAutoCheckNow(
+                    lastCheckMillis = initialPrefs.lastUpdateCheckMillis,
+                    nowMillis = System.currentTimeMillis()
+                )
+            ) {
+                checkForUpdates(isAutomatic = true)
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -232,8 +295,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshNotificationPermission() {
+        val app = getApplication<Application>()
         _hasNotifPerm.value = notificationPublisher.hasNotificationPermission()
-        _hasNotifAccess.value = NotificationAccessHelper.isNotificationAccessEnabled(getApplication())
+        _hasNotifAccess.value = NotificationAccessHelper.isNotificationAccessEnabled(app)
+        _isIgnoringBatteryOpt.value = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(app)
+        val status = _updateStatus.value
+        if (status is AppUpdateStatus.NeedsInstallPermission && AppUpdateManager.canInstallUnknownApps(app)) {
+            _updateStatus.value = AppUpdateStatus.ReadyToInstall(status.release, status.apkFile)
+        }
+    }
+
+    // --- GitHub Releases in-app updates ---
+
+    fun checkForUpdatesManually() {
+        checkForUpdates(isAutomatic = false)
+    }
+
+    private fun checkForUpdates(isAutomatic: Boolean) {
+        val currentStatus = _updateStatus.value
+        if (currentStatus is AppUpdateStatus.Checking || currentStatus is AppUpdateStatus.Downloading) {
+            return
+        }
+        viewModelScope.launch {
+            if (!isAutomatic) {
+                _updateStatus.value = AppUpdateStatus.Checking
+            }
+            val now = System.currentTimeMillis()
+            prefsRepository.setLastUpdateCheckMillis(now)
+            when (val result = updateManager.checkForUpdate(BuildConfig.VERSION_CODE)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _bannerDismissedForBuild.value = null
+                    _updateStatus.value = AppUpdateStatus.UpdateAvailable(result.release)
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    if (!isAutomatic) {
+                        _updateStatus.value = AppUpdateStatus.UpToDate(result.currentBuild)
+                    }
+                }
+                UpdateCheckResult.NoReleaseYet -> {
+                    if (!isAutomatic) {
+                        _updateStatus.value = AppUpdateStatus.NoReleaseYet
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (!isAutomatic) {
+                        _updateStatus.value = AppUpdateStatus.Error(result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner(buildNumber: Int) {
+        _bannerDismissedForBuild.value = buildNumber
+    }
+
+    fun downloadAndInstallUpdate(release: AppReleaseInfo, openSettingsTab: Boolean = false) {
+        if (_updateStatus.value is AppUpdateStatus.Downloading) return
+        if (openSettingsTab) {
+            val previous = _currentTab.value
+            _currentTab.value = AppTab.SETTINGS
+            _scrollToUpdatesToken.value = _scrollToUpdatesToken.value + 1
+            if (previous == AppTab.BUNDLES) {
+                collapseAllBundles()
+            }
+        }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            _updateStatus.value = AppUpdateStatus.Downloading(
+                release = release,
+                downloadedBytes = 0L,
+                totalBytes = release.sizeBytes
+            )
+            var lastReportedBytes = 0L
+            val result = updateManager.downloadApk(
+                context = app,
+                release = release
+            ) { downloaded, total ->
+                val done = total > 0L && downloaded >= total
+                if (done || downloaded - lastReportedBytes >= 64L * 1024L) {
+                    lastReportedBytes = downloaded
+                    _updateStatus.value = AppUpdateStatus.Downloading(
+                        release = release,
+                        downloadedBytes = downloaded,
+                        totalBytes = total
+                    )
+                }
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    if (AppUpdateManager.canInstallUnknownApps(app)) {
+                        _updateStatus.value = AppUpdateStatus.ReadyToInstall(release, apkFile)
+                        val launched = AppUpdateManager.launchInstaller(app, apkFile)
+                        if (!launched) {
+                            _updateStatus.value = AppUpdateStatus.Error(
+                                message = app.getString(R.string.settings_updates_installer_failed),
+                                failedRelease = release
+                            )
+                        }
+                    } else {
+                        _updateStatus.value = AppUpdateStatus.NeedsInstallPermission(release, apkFile)
+                    }
+                },
+                onFailure = { error ->
+                    _updateStatus.value = AppUpdateStatus.Error(
+                        message = error.message
+                            ?: app.getString(R.string.settings_updates_download_failed),
+                        failedRelease = release
+                    )
+                }
+            )
+        }
+    }
+
+    fun openInstallPermissionSettings() {
+        AppUpdateManager.openUnknownAppsSettings(getApplication())
+    }
+
+    fun installDownloadedUpdate() {
+        val app = getApplication<Application>()
+        val (release, apkFile) = when (val status = _updateStatus.value) {
+            is AppUpdateStatus.ReadyToInstall -> status.release to status.apkFile
+            is AppUpdateStatus.NeedsInstallPermission -> status.release to status.apkFile
+            else -> return
+        }
+        if (!AppUpdateManager.canInstallUnknownApps(app)) {
+            _updateStatus.value = AppUpdateStatus.NeedsInstallPermission(release, apkFile)
+            return
+        }
+        _updateStatus.value = AppUpdateStatus.ReadyToInstall(release, apkFile)
+        val launched = AppUpdateManager.launchInstaller(app, apkFile)
+        if (!launched) {
+            _updateStatus.value = AppUpdateStatus.Error(
+                message = app.getString(R.string.settings_updates_installer_failed),
+                failedRelease = release
+            )
+        }
     }
 
     fun openNotificationAccessSettings() {
@@ -242,6 +439,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAppNotificationSettings() {
         NotificationAccessHelper.openAppNotificationSettings(getApplication())
+    }
+
+    fun requestBatteryOptimizationFromSetup() {
+        viewModelScope.launch {
+            prefsRepository.setHasPromptedBatteryOptimization(true)
+        }
+        BatteryOptimizationHelper.openBatteryOptimizationPrompt(getApplication())
+    }
+
+    fun dismissBatteryOptimizationPrompt() {
+        viewModelScope.launch {
+            prefsRepository.setHasPromptedBatteryOptimization(true)
+        }
+    }
+
+    fun requestBatteryOptimizationFromSettings() {
+        val app = getApplication<Application>()
+        if (BatteryOptimizationHelper.isIgnoringBatteryOptimizations(app)) {
+            BatteryOptimizationHelper.openBatteryOptimizationSettings(app)
+        } else {
+            BatteryOptimizationHelper.openBatteryOptimizationPrompt(app)
+        }
     }
 
     fun markNotificationPermissionRequested() {
@@ -258,6 +477,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setExpanded(bundleId, !currentlyExpanded)
         }
+    }
+
+    fun toggleDayExpanded(dayKey: String) {
+        val current = _expandedDayKeys.value
+        _expandedDayKeys.value = if (dayKey in current) current - dayKey else current + dayKey
     }
 
     fun focusBundleFromNotification(bundleId: String) {
@@ -804,25 +1028,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             prefsRepository.setRingerIconKey(option.key)
             val prefs = prefsRepository.preferences.first()
-            if (prefs.autoNotifyEnabled) {
-                uiState.value.bundles
-                    .filter { item ->
-                        item.bundle.hasPostedNotification &&
-                            !item.bundle.isSwiped &&
-                            item.bundle.status != BundleStatus.DISMISSED &&
-                            item.resolveCoverDisplay().isRinging
-                    }
-                    .forEach { item ->
-                        notificationPublisher.publishBundleNotification(
-                            item = item,
-                            silentUpdate = true,
-                            maxOtherRows = prefs.maxShadeExtraRows,
-                            showOverflowLink = prefs.showNotifOverflowLink,
-                            compactGridLargeBundles = prefs.compactGridLargeBundles,
-                            ringerIconKey = option.key
-                        )
-                    }
-            }
+            notificationPublisher.updateActiveRingingNotificationsForIcon(
+                bundles = uiState.value.bundles,
+                ringerIconKey = option.key,
+                maxOtherRows = prefs.maxShadeExtraRows,
+                showOverflowLink = prefs.showNotifOverflowLink,
+                compactGridLargeBundles = prefs.compactGridLargeBundles
+            )
         }
     }
 
@@ -907,6 +1119,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prefs: UserPreferences,
         val hasNotifPerm: Boolean,
         val hasNotifAccess: Boolean,
+        val isIgnoringBatteryOpt: Boolean,
         val nowMillis: Long,
         val activeSim: ActiveSimulationState?
     )
@@ -917,6 +1130,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val inspectedEvent: CameraEventEntity?,
         val isPreferencesLoaded: Boolean,
         val isSetupPausedForRules: Boolean,
-        val preferredRulesSectionIndex: Int
+        val preferredRulesSectionIndex: Int,
+        val expandedDayKeys: Set<String>,
+        val updateStatus: AppUpdateStatus,
+        val bannerDismissedForBuild: Int?,
+        val scrollToUpdatesToken: Int
     )
 }

@@ -279,7 +279,7 @@ class LocalNotificationPublisher(private val context: Context) {
         val events = item.sortedEvents
         val coverDisplay = item.resolveCoverDisplay()
         val best = coverDisplay.coverEvent
-        val safeNotifId = (bundle.notificationId and 0x7FFFFFFF).coerceAtLeast(1000)
+        val safeNotifId = safeNotificationId(bundle.notificationId)
 
         // Clean up any child notifications left over from earlier group-based builds.
         cancelLegacyGroupChildren("$LEGACY_GROUP_KEY_PREFIX${bundle.id}", keepId = safeNotifId)
@@ -615,7 +615,7 @@ class LocalNotificationPublisher(private val context: Context) {
 
     fun cancelBundleNotification(notificationId: Int) {
         if (notificationId == 0) return
-        val safeNotifId = (notificationId and 0x7FFFFFFF).coerceAtLeast(1000)
+        val safeNotifId = safeNotificationId(notificationId)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val systemManager = context.getSystemService(NotificationManager::class.java)
@@ -643,6 +643,64 @@ class LocalNotificationPublisher(private val context: Context) {
                 "notifId=$safeNotifId source=bundle"
             )
         }
+    }
+
+    /**
+     * Returns notification IDs for EufyAlert bundle notifications currently showing in the shade
+     * according to [NotificationManager.getActiveNotifications].
+     * Returns an empty set if unavailable so callers never recreate missing notifications.
+     */
+    fun getActiveBundleNotificationIds(): Set<Int> {
+        val systemManager = context.getSystemService(NotificationManager::class.java) ?: return emptySet()
+        return runCatching {
+            systemManager.activeNotifications
+                .filter { it.packageName == context.packageName && it.tag == null }
+                .map { it.id }
+                .toSet()
+        }.getOrElse { emptySet() }
+    }
+
+    /**
+     * Silently updates only EufyAlert ringing notifications that are currently showing in the shade.
+     * Never recreates notifications that were swiped, cleared, removed by another app, or lost in
+     * a restart.
+     */
+    suspend fun updateActiveRingingNotificationsForIcon(
+        bundles: List<BundleWithEvents>,
+        ringerIconKey: String,
+        maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
+        showOverflowLink: Boolean = true,
+        compactGridLargeBundles: Boolean = false
+    ): List<String> {
+        val activeIds = getActiveBundleNotificationIds()
+        if (activeIds.isEmpty()) return emptyList()
+
+        val updatedBundleIds = mutableListOf<String>()
+        bundles
+            .filter { item ->
+                item.bundle.notificationId != 0 &&
+                    item.bundle.status != com.example.data.BundleStatus.DISMISSED &&
+                    !item.bundle.isSwiped &&
+                    safeNotificationId(item.bundle.notificationId) in activeIds &&
+                    item.resolveCoverDisplay().isRinging
+            }
+            .forEach { item ->
+                val notifId = safeNotificationId(item.bundle.notificationId)
+                // Re-check right before posting in case the notification was removed concurrently.
+                if (notifId !in getActiveBundleNotificationIds()) return@forEach
+                val posted = publishBundleNotification(
+                    item = item,
+                    silentUpdate = true,
+                    maxOtherRows = maxOtherRows,
+                    showOverflowLink = showOverflowLink,
+                    compactGridLargeBundles = compactGridLargeBundles,
+                    ringerIconKey = ringerIconKey
+                )
+                if (posted) {
+                    updatedBundleIds.add(item.bundle.id)
+                }
+            }
+        return updatedBundleIds
     }
 
     fun tryOpenSourceApp(packageName: String): Boolean {
@@ -693,5 +751,10 @@ class LocalNotificationPublisher(private val context: Context) {
         return bitmap.copy(Bitmap.Config.RGB_565, false)?.also {
             if (it !== bitmap) bitmap.recycle()
         } ?: bitmap
+    }
+
+    companion object {
+        fun safeNotificationId(rawNotificationId: Int): Int =
+            (rawNotificationId and 0x7FFFFFFF).coerceAtLeast(1000)
     }
 }

@@ -468,7 +468,7 @@ class DiagnosticsAndSilentPolicyTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "w411dp-h2900dp-xxhdpi")
+    @Config(sdk = [36], qualifiers = "w411dp-h3200dp-xxhdpi")
     fun `SettingsScreen shows exact Saved Thumbnails description and Diagnostics card with toggle and buttons`() {
         var toggledTo: Boolean? = null
         var cleared = false

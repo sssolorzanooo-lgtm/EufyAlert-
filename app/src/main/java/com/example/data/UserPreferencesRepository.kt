@@ -31,7 +31,9 @@ data class UserPreferences(
     val hasCompletedInitialSetup: Boolean = false,
     val bundleTriggerWords: List<String> = EufyNotificationFilter.DEFAULT_TRIGGER_WORDS,
     val diagnosticLoggingEnabled: Boolean = false,
-    val ringerIconKey: String = RingerIconOption.DEFAULT.key
+    val ringerIconKey: String = RingerIconOption.DEFAULT.key,
+    val hasPromptedBatteryOptimization: Boolean = false,
+    val lastUpdateCheckMillis: Long = 0L
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -50,6 +52,8 @@ class UserPreferencesRepository(private val context: Context) {
         val BUNDLE_TRIGGER_WORDS = stringPreferencesKey("bundle_trigger_words")
         val DIAGNOSTIC_LOGGING_ENABLED = booleanPreferencesKey("diagnostic_logging_enabled")
         val RINGER_ICON_KEY = stringPreferencesKey("ringer_icon_key")
+        val HAS_PROMPTED_BATTERY_OPT = booleanPreferencesKey("has_prompted_battery_opt")
+        val LAST_UPDATE_CHECK_MILLIS = androidx.datastore.preferences.core.longPreferencesKey("last_update_check_millis")
     }
 
     val preferences: Flow<UserPreferences> = context.alertFoldDataStore.data.map { prefs ->
@@ -74,7 +78,9 @@ class UserPreferencesRepository(private val context: Context) {
             hasCompletedInitialSetup = prefs[Keys.HAS_COMPLETED_INITIAL_SETUP] ?: false,
             bundleTriggerWords = triggerWords,
             diagnosticLoggingEnabled = prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false,
-            ringerIconKey = RingerIconOption.fromKey(prefs[Keys.RINGER_ICON_KEY]).key
+            ringerIconKey = RingerIconOption.fromKey(prefs[Keys.RINGER_ICON_KEY]).key,
+            hasPromptedBatteryOptimization = prefs[Keys.HAS_PROMPTED_BATTERY_OPT] ?: false,
+            lastUpdateCheckMillis = prefs[Keys.LAST_UPDATE_CHECK_MILLIS] ?: 0L
         )
     }
 
@@ -153,6 +159,18 @@ class UserPreferencesRepository(private val context: Context) {
         val normalized = RingerIconOption.fromKey(key).key
         context.alertFoldDataStore.edit {
             it[Keys.RINGER_ICON_KEY] = normalized
+        }
+    }
+
+    suspend fun setHasPromptedBatteryOptimization(prompted: Boolean) {
+        context.alertFoldDataStore.edit {
+            it[Keys.HAS_PROMPTED_BATTERY_OPT] = prompted
+        }
+    }
+
+    suspend fun setLastUpdateCheckMillis(millis: Long) {
+        context.alertFoldDataStore.edit {
+            it[Keys.LAST_UPDATE_CHECK_MILLIS] = millis
         }
     }
 

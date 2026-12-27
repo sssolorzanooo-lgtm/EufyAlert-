@@ -126,7 +126,7 @@ class DefaultSettingsAndGuideTest {
         assertTrue(defaultPrefs.compactGridLargeBundles)
         assertFalse(defaultPrefs.hasCompletedInitialSetup)
         assertEquals(
-            listOf("human", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
+            listOf("human", "person", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
             defaultPrefs.bundleTriggerWords
         )
 
@@ -143,7 +143,7 @@ class DefaultSettingsAndGuideTest {
         assertTrue(prefs.compactGridLargeBundles)
         assertFalse(prefs.hasCompletedInitialSetup)
         assertEquals(
-            listOf("human", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
+            listOf("human", "person", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
             prefs.bundleTriggerWords
         )
     }

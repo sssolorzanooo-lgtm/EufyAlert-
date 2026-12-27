@@ -18,6 +18,7 @@ object EufyNotificationFilter {
      */
     val DEFAULT_TRIGGER_WORDS: List<String> = listOf(
         "human",
+        "person",
         "someone",
         "stranger",
         "ringing",

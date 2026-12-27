@@ -22,7 +22,7 @@ class EufyNotificationFilterTest {
     @Test
     fun `default trigger words match requested list`() {
         assertEquals(
-            listOf("human", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
+            listOf("human", "person", "someone", "stranger", "ringing", "spotted", "pet", "vehicle"),
             EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
         )
     }
