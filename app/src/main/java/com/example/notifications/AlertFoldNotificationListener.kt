@@ -882,7 +882,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             silentUpdate = isUpdate,
             maxOtherRows = prefs.maxShadeExtraRows,
             showOverflowLink = prefs.showNotifOverflowLink,
-            compactGridLargeBundles = prefs.compactGridLargeBundles
+            compactGridLargeBundles = prefs.compactGridLargeBundles,
+            ringerIconKey = prefs.ringerIconKey
         )
         if (!posted) {
             if (!isUpdate) postedBundleIds.remove(bundleId)

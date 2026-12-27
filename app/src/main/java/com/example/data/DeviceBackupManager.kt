@@ -351,6 +351,7 @@ object DeviceBackupManager {
                             .normalizeTriggerWords(p.bundleTriggerWords)
                             .forEach { triggersArray.put(it) }
                         put("bundleTriggerWords", triggersArray)
+                        put("ringerIconKey", RingerIconOption.fromKey(p.ringerIconKey).key)
                     }
                 )
             }
@@ -446,7 +447,10 @@ object DeviceBackupManager {
                     com.example.notifications.EufyNotificationFilter.normalizeTriggerWords(rawList)
                 } else {
                     com.example.notifications.EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
-                }
+                },
+                ringerIconKey = RingerIconOption.fromKey(
+                    p.optString("ringerIconKey", RingerIconOption.DEFAULT.key)
+                ).key
             )
         }
 

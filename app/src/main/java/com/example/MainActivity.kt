@@ -280,6 +280,7 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onOpenEvent = viewModel::openCapturedEvent,
                             onGoToRules = { viewModel.selectTab(AppTab.RULES) },
                             onClearAllBundles = viewModel::clearAllBundles,
+                            ringerIconKey = state.preferences.ringerIconKey,
                             modifier = contentModifier
                         )
                         AppTab.SIMULATE -> SimulateScreen(
@@ -337,6 +338,7 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onToggleDiagnosticLogging = viewModel::setDiagnosticLoggingEnabled,
                             onClearDiagnosticLog = viewModel::clearDiagnosticLog,
                             onDiagnosticLogCopied = viewModel::notifyDiagnosticLogCopied,
+                            onSelectRingerIcon = viewModel::setRingerIconKey,
                             modifier = contentModifier
                         )
                     }

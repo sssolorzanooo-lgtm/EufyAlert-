@@ -1,0 +1,49 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Radiating chime waves above the dome -->
+    <path
+        android:pathData="M12.0,2.2 L12.0,4.2"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M6.3,4.2 L7.7,5.6"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M17.7,4.2 L16.3,5.6"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Top plunger button -->
+    <path
+        android:pathData="M12.0,6.6 L12.0,8.6 M9.6,6.6 L14.4,6.6"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+
+    <!-- Golden chime dome fill -->
+    <path
+        android:fillColor="#4DFFD54F"
+        android:pathData="M4.6,16.6 C4.6,12.1 7.9,8.7 12.0,8.7 C16.1,8.7 19.4,12.1 19.4,16.6 Z" />
+
+    <!-- Crisp chime dome outline -->
+    <path
+        android:pathData="M4.6,16.6 C4.6,12.1 7.9,8.7 12.0,8.7 C16.1,8.7 19.4,12.1 19.4,16.6 Z"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Solid base plate -->
+    <path
+        android:pathData="M2.8,19.4 L21.2,19.4"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+</vector>

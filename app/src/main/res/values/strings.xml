@@ -91,8 +91,18 @@
     <string name="settings_compact_grid_title">Compact grid for large bundles</string>
     <string name="settings_compact_grid_body">For 7+ total events, replaces the row list with a 3×3 thumbnail grid (up to 8 newest plus \"+N more\" at 11+). Keeps 1–6 events as a list.</string>
 
+    <!-- Ringer Icon picker -->
+    <string name="settings_ringer_icon_title">Ringer Icon</string>
+    <string name="settings_ringer_icon_subtitle">Choose the gold icon shown next to doorbell ringing alerts in the app and notifications.</string>
+    <string name="ringer_icon_finger">Tap</string>
+    <string name="ringer_icon_bell">Bell</string>
+    <string name="ringer_icon_doorbell">Doorbell</string>
+    <string name="ringer_icon_chime">Chime</string>
+    <string name="ringer_icon_button">Pulse</string>
+    <string name="ringer_icon_alert">Alert</string>
+
     <!-- Android 13+ Restricted Settings Guide -->
-    <string name="restricted_guide_link">How to enable</string>
+    <string name="restricted_guide_link">How to Enable</string>
     <string name="restricted_guide_title">How to Enable Notification Access Guide</string>
     <string name="restricted_guide_step1_title">Trigger the popup</string>
     <string name="restricted_guide_step1_body">Tap \"Open Notification Access\" button below and try switching EufyAlert on.\nNote: If the toggle is greyed out and says \"Restricted Setting\" or \"App was denied access\", then continue to Step 2.</string>

@@ -42,7 +42,8 @@ class EufyAlertNotifActionReceiver : BroadcastReceiver() {
                     silentUpdate = true,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
-                    compactGridLargeBundles = prefs.compactGridLargeBundles
+                    compactGridLargeBundles = prefs.compactGridLargeBundles,
+                    ringerIconKey = prefs.ringerIconKey
                 )
                 if (posted) {
                     repo.markBundlePosted(bundleId)

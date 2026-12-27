@@ -82,6 +82,7 @@ import com.example.data.UserPreferences
 import com.example.notifications.NotificationAccessHelper
 import com.example.ui.components.BundleTriggerWordsCard
 import com.example.ui.components.RestrictedSettingsGuideDialog
+import com.example.ui.components.RingerIconPickerCard
 import com.example.ui.components.formatWindowDuration
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.AmberContainer
@@ -126,6 +127,7 @@ fun SettingsScreen(
     onToggleDiagnosticLogging: (Boolean) -> Unit = {},
     onClearDiagnosticLog: () -> Unit = {},
     onDiagnosticLogCopied: (Boolean) -> Unit = {},
+    onSelectRingerIcon: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -933,6 +935,14 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        // Ringer icon picker (6 gold doorbell/ringing icons)
+        item(key = "ringer_icon_card") {
+            RingerIconPickerCard(
+                selectedKey = preferences.ringerIconKey,
+                onSelectIcon = onSelectRingerIcon
+            )
         }
 
         // History / data management

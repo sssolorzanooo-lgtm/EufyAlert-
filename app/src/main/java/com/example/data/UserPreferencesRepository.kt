@@ -30,7 +30,8 @@ data class UserPreferences(
     val compactGridLargeBundles: Boolean = true,
     val hasCompletedInitialSetup: Boolean = false,
     val bundleTriggerWords: List<String> = EufyNotificationFilter.DEFAULT_TRIGGER_WORDS,
-    val diagnosticLoggingEnabled: Boolean = false
+    val diagnosticLoggingEnabled: Boolean = false,
+    val ringerIconKey: String = RingerIconOption.DEFAULT.key
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -48,6 +49,7 @@ class UserPreferencesRepository(private val context: Context) {
         val HAS_COMPLETED_INITIAL_SETUP = booleanPreferencesKey("has_completed_initial_setup")
         val BUNDLE_TRIGGER_WORDS = stringPreferencesKey("bundle_trigger_words")
         val DIAGNOSTIC_LOGGING_ENABLED = booleanPreferencesKey("diagnostic_logging_enabled")
+        val RINGER_ICON_KEY = stringPreferencesKey("ringer_icon_key")
     }
 
     val preferences: Flow<UserPreferences> = context.alertFoldDataStore.data.map { prefs ->
@@ -71,7 +73,8 @@ class UserPreferencesRepository(private val context: Context) {
             compactGridLargeBundles = prefs[Keys.COMPACT_GRID_LARGE_BUNDLES] ?: true,
             hasCompletedInitialSetup = prefs[Keys.HAS_COMPLETED_INITIAL_SETUP] ?: false,
             bundleTriggerWords = triggerWords,
-            diagnosticLoggingEnabled = prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false
+            diagnosticLoggingEnabled = prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false,
+            ringerIconKey = RingerIconOption.fromKey(prefs[Keys.RINGER_ICON_KEY]).key
         )
     }
 
@@ -146,6 +149,13 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setRingerIconKey(key: String) {
+        val normalized = RingerIconOption.fromKey(key).key
+        context.alertFoldDataStore.edit {
+            it[Keys.RINGER_ICON_KEY] = normalized
+        }
+    }
+
     suspend fun restorePreferences(prefs: UserPreferences) {
         context.alertFoldDataStore.edit { store ->
             store[Keys.DEFAULT_WINDOW_SECONDS] = prefs.defaultWindowSeconds.coerceAtLeast(1)
@@ -164,6 +174,7 @@ class UserPreferencesRepository(private val context: Context) {
                 EufyNotificationFilter.normalizeTriggerWords(prefs.bundleTriggerWords)
             )
             store[Keys.DIAGNOSTIC_LOGGING_ENABLED] = prefs.diagnosticLoggingEnabled
+            store[Keys.RINGER_ICON_KEY] = RingerIconOption.fromKey(prefs.ringerIconKey).key
         }
         DiagnosticLogger.setEnabled(context, prefs.diagnosticLoggingEnabled)
     }

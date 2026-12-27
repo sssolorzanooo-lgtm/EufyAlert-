@@ -90,6 +90,7 @@ import com.example.R
 import com.example.data.BundleStatus
 import com.example.data.BundleWithEvents
 import com.example.data.CameraEventEntity
+import com.example.data.RingerIconOption
 import com.example.ui.ActiveSimulationState
 import com.example.ui.components.AppIconBadge
 import com.example.ui.components.CameraThumbnail
@@ -132,6 +133,7 @@ fun BundlesScreen(
     onOpenEvent: (event: CameraEventEntity, fallbackPackageName: String, appName: String) -> Unit,
     onGoToRules: () -> Unit,
     onClearAllBundles: () -> Unit,
+    ringerIconKey: String = RingerIconOption.DEFAULT.key,
     modifier: Modifier = Modifier
 ) {
     val amberGlow = SignalAmber.copy(alpha = 0.07f)
@@ -263,6 +265,7 @@ fun BundlesScreen(
                         AlertBundleCard(
                             item = item,
                             nowMillis = nowMillis,
+                            ringerIconKey = ringerIconKey,
                             onToggleExpand = { onToggleExpand(item.bundle.id, item.bundle.isExpanded) },
                             onOpenApp = { onOpenApp(item.bundle.packageName, item.bundle.appName) },
                             onReapplyPriority = { onReapplyPriority(item.bundle.id) },
@@ -567,6 +570,7 @@ private fun PermissionStatusPill(
 private fun AlertBundleCard(
     item: BundleWithEvents,
     nowMillis: Long,
+    ringerIconKey: String = RingerIconOption.DEFAULT.key,
     onToggleExpand: () -> Unit,
     onOpenApp: () -> Unit,
     onReapplyPriority: () -> Unit,
@@ -663,7 +667,9 @@ private fun AlertBundleCard(
                         ) {
                             if (isRinging) {
                                 Icon(
-                                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_ringing_finger),
+                                    painter = androidx.compose.ui.res.painterResource(
+                                        RingerIconOption.fromKey(ringerIconKey).drawableRes
+                                    ),
                                     contentDescription = "Ringing",
                                     tint = Color.Unspecified,
                                     modifier = Modifier
@@ -940,7 +946,9 @@ private fun AlertBundleCard(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (isRinging) {
                                         Icon(
-                                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_ringing_finger),
+                                            painter = androidx.compose.ui.res.painterResource(
+                                                RingerIconOption.fromKey(ringerIconKey).drawableRes
+                                            ),
                                             contentDescription = "Ringing",
                                             tint = Color.Unspecified,
                                             modifier = Modifier

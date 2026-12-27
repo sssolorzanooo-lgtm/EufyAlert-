@@ -344,7 +344,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     silentUpdate = true,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
-                    compactGridLargeBundles = prefs.compactGridLargeBundles
+                    compactGridLargeBundles = prefs.compactGridLargeBundles,
+                    ringerIconKey = prefs.ringerIconKey
                 )
                 if (posted) {
                     repository.markBundlePosted(bundleId)
@@ -368,7 +369,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         silentUpdate = true,
                         maxOtherRows = prefs.maxShadeExtraRows,
                         showOverflowLink = prefs.showNotifOverflowLink,
-                        compactGridLargeBundles = prefs.compactGridLargeBundles
+                        compactGridLargeBundles = prefs.compactGridLargeBundles,
+                        ringerIconKey = prefs.ringerIconKey
                     )
                     if (posted) {
                         repository.markBundlePosted(bundleId)
@@ -573,7 +575,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     silentUpdate = wasStacked || bundle.bundle.hasPostedNotification,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
-                    compactGridLargeBundles = prefs.compactGridLargeBundles
+                    compactGridLargeBundles = prefs.compactGridLargeBundles,
+                    ringerIconKey = prefs.ringerIconKey
                 )
                 if (posted) {
                     repository.markBundlePosted(bundle.bundle.id)
@@ -707,7 +710,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 silentUpdate = true,
                 maxOtherRows = prefs.maxShadeExtraRows,
                 showOverflowLink = prefs.showNotifOverflowLink,
-                compactGridLargeBundles = prefs.compactGridLargeBundles
+                compactGridLargeBundles = prefs.compactGridLargeBundles,
+                ringerIconKey = prefs.ringerIconKey
             )
             if (posted) {
                 repository.markBundlePosted(sample.bundle.id)
@@ -793,6 +797,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (hasEntries) "Copied diagnostic log." else "Diagnostic log is empty."
             )
         )
+    }
+
+    fun setRingerIconKey(key: String) {
+        val option = com.example.data.RingerIconOption.fromKey(key)
+        viewModelScope.launch {
+            prefsRepository.setRingerIconKey(option.key)
+            val prefs = prefsRepository.preferences.first()
+            if (prefs.autoNotifyEnabled) {
+                uiState.value.bundles
+                    .filter { item ->
+                        item.bundle.hasPostedNotification &&
+                            !item.bundle.isSwiped &&
+                            item.bundle.status != BundleStatus.DISMISSED &&
+                            item.resolveCoverDisplay().isRinging
+                    }
+                    .forEach { item ->
+                        notificationPublisher.publishBundleNotification(
+                            item = item,
+                            silentUpdate = true,
+                            maxOtherRows = prefs.maxShadeExtraRows,
+                            showOverflowLink = prefs.showNotifOverflowLink,
+                            compactGridLargeBundles = prefs.compactGridLargeBundles,
+                            ringerIconKey = option.key
+                        )
+                    }
+            }
+        }
     }
 
     fun openSaveThumbnailsSheet() {

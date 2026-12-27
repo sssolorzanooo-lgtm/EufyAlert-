@@ -259,7 +259,8 @@ class LocalNotificationPublisher(private val context: Context) {
         silentUpdate: Boolean = false,
         maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
         showOverflowLink: Boolean = true,
-        compactGridLargeBundles: Boolean = false
+        compactGridLargeBundles: Boolean = false,
+        ringerIconKey: String = com.example.data.RingerIconOption.DEFAULT.key
     ): Boolean {
         createChannelIfNeeded()
 
@@ -362,6 +363,7 @@ class LocalNotificationPublisher(private val context: Context) {
         } else {
             R.layout.notif_bundle_collapsed
         }
+        val ringerIconRes = com.example.data.RingerIconOption.fromKey(ringerIconKey).drawableRes
         val collapsedViews = RemoteViews(context.packageName, collapsedLayoutId).apply {
             bindHeader(
                 title = summaryTitle,
@@ -369,7 +371,8 @@ class LocalNotificationPublisher(private val context: Context) {
                 timeText = receivedTimeText,
                 coverThumb = coverThumb,
                 pendingIntent = winnerPendingIntent,
-                isRinging = isRinging
+                isRinging = isRinging,
+                ringerIconRes = ringerIconRes
             )
         }
 
@@ -381,7 +384,8 @@ class LocalNotificationPublisher(private val context: Context) {
                     timeText = receivedTimeText,
                     coverThumb = coverThumb,
                     pendingIntent = winnerPendingIntent,
-                    isRinging = isRinging
+                    isRinging = isRinging,
+                    ringerIconRes = ringerIconRes
                 )
 
                 gridRowIds.forEachIndexed { rowIdx, rowId ->
@@ -432,7 +436,8 @@ class LocalNotificationPublisher(private val context: Context) {
                     timeText = receivedTimeText,
                     coverThumb = coverThumb,
                     pendingIntent = winnerPendingIntent,
-                    isRinging = isRinging
+                    isRinging = isRinging,
+                    ringerIconRes = ringerIconRes
                 )
 
                 expandedRowIds.forEachIndexed { idx, rowIds ->
@@ -655,9 +660,13 @@ class LocalNotificationPublisher(private val context: Context) {
         timeText: String,
         coverThumb: Bitmap?,
         pendingIntent: PendingIntent,
-        isRinging: Boolean = false
+        isRinging: Boolean = false,
+        ringerIconRes: Int = R.drawable.ic_ringing_finger
     ) {
         setViewVisibility(R.id.notif_ringing_icon, if (isRinging) View.VISIBLE else View.GONE)
+        if (isRinging) {
+            setImageViewResource(R.id.notif_ringing_icon, ringerIconRes)
+        }
         setTextViewText(R.id.notif_title, title)
         if (subtitle.isNotEmpty()) {
             setViewVisibility(R.id.notif_subtitle, View.VISIBLE)

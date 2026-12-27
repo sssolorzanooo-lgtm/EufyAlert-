@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,29 +256,9 @@ fun FirstTimeSetupDialog(
                         useStatusColors = true,
                         actionLabel = if (hasNotificationAccess) "Manage" else "Allow",
                         onAction = onOpenNotificationAccess,
-                        bottomContent = {
-                            TextButton(
-                                onClick = { showRestrictedGuide = true },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("setup_popup_restricted_help_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
-                                    contentDescription = null,
-                                    tint = SignalAmber,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.restricted_guide_link),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = SignalAmber
-                                )
-                            }
-                        },
+                        inlineHelpLabel = stringResource(R.string.restricted_guide_link),
+                        inlineHelpTestTag = "setup_popup_restricted_help_button",
+                        onInlineHelpClick = { showRestrictedGuide = true },
                         modifier = Modifier.testTag("setup_popup_notification_access")
                     )
 
@@ -578,7 +561,9 @@ private fun SetupPopupStepRow(
     actionLabel: String,
     onAction: () -> Unit,
     useStatusColors: Boolean = false,
-    bottomContent: (@Composable () -> Unit)? = null,
+    inlineHelpLabel: String? = null,
+    inlineHelpTestTag: String? = null,
+    onInlineHelpClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val bgColor = when {
@@ -609,27 +594,66 @@ private fun SetupPopupStepRow(
             .fillMaxWidth()
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                if (inlineHelpLabel != null && onInlineHelpClick != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .semantics(mergeDescendants = true) {}
+                            .clickable(role = Role.Button, onClick = onInlineHelpClick)
+                            .then(
+                                if (inlineHelpTestTag != null) {
+                                    Modifier.testTag(inlineHelpTestTag)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subtitleColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                contentDescription = null,
+                                tint = SignalAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = inlineHelpLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SignalAmber,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                } else {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
@@ -638,29 +662,20 @@ private fun SetupPopupStepRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onAction,
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = accentColor
-                    )
-                }
             }
-            if (bottomContent != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
-                ) {
-                    bottomContent()
-                }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onAction,
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accentColor
+                )
             }
         }
     }

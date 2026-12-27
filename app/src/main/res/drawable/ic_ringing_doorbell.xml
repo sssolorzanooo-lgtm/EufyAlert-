@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sound waves around doorbell -->
+    <path
+        android:pathData="M3.8,12.8 C2.4,14.2 2.4,16.8 3.8,18.2"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.75" />
+    <path
+        android:pathData="M20.2,12.8 C21.6,14.2 21.6,16.8 20.2,18.2"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.75" />
+
+    <!-- Warm translucent gold doorbell housing -->
+    <path
+        android:fillColor="#40FFD54F"
+        android:pathData="M9.4,2.8 L14.6,2.8 C16.0,2.8 17.2,4.0 17.2,5.4 L17.2,18.6 C17.2,20.0 16.0,21.2 14.6,21.2 L9.4,21.2 C8.0,21.2 6.8,20.0 6.8,18.6 L6.8,5.4 C6.8,4.0 8.0,2.8 9.4,2.8 Z" />
+
+    <!-- Doorbell housing outline -->
+    <path
+        android:pathData="M9.4,2.8 L14.6,2.8 C16.0,2.8 17.2,4.0 17.2,5.4 L17.2,18.6 C17.2,20.0 16.0,21.2 14.6,21.2 L9.4,21.2 C8.0,21.2 6.8,20.0 6.8,18.6 L6.8,5.4 C6.8,4.0 8.0,2.8 9.4,2.8 Z"
+        android:strokeColor="#FFFFD54F"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Top camera lens -->
+    <path
+        android:fillColor="#FFFFD54F"
+        android:pathData="M12.0,6.1 C10.8,6.1 9.8,7.1 9.8,8.3 C9.8,9.5 10.8,10.5 12.0,10.5 C13.2,10.5 14.2,9.5 14.2,8.3 C14.2,7.1 13.2,6.1 12.0,6.1 Z" />
+
+    <!-- Illuminated golden push button ring -->
+    <path
+        android:fillColor="#66FFD54F"
+        android:pathData="M12.0,13.2 C10.6,13.2 9.5,14.3 9.5,15.7 C9.5,17.1 10.6,18.2 12.0,18.2 C13.4,18.2 14.5,17.1 14.5,15.7 C14.5,14.3 13.4,13.2 12.0,13.2 Z"
+        android:strokeColor="#FFFFD54F"
+        android:strokeWidth="1.65" />
+</vector>

@@ -181,7 +181,7 @@ class DefaultSettingsAndGuideTest {
 
         composeTestRule.onNodeWithTag("setup_popup_restricted_help_button")
             .assertIsDisplayed()
-            .assertTextContains("How to enable", substring = false)
+            .assertTextContains("How to Enable", substring = false)
             .performClick()
         composeTestRule.waitForIdle()
 
