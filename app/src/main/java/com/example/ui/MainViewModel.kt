@@ -28,6 +28,8 @@ import com.example.notifications.LocalNotificationPublisher
 import com.example.notifications.NotificationAccessHelper
 import com.example.ui.screens.BundleDayGrouping
 import com.example.ui.screens.BundleScrollRequest
+import com.example.ui.screens.SettingsSection
+import com.example.ui.screens.initialExpandedSettingsSections
 import com.example.updates.AppReleaseInfo
 import com.example.updates.AppUpdateManager
 import com.example.updates.AppUpdateStatus
@@ -97,7 +99,8 @@ data class MainUiState(
     val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val bannerDismissedForBuild: Int? = null,
     val scrollToUpdatesToken: Int = 0,
-    val scrollToBundleRequest: BundleScrollRequest? = null
+    val scrollToBundleRequest: BundleScrollRequest? = null,
+    val expandedSettingsSections: Set<SettingsSection> = emptySet()
 ) {
     val activeRulesCount: Int get() = rules.count { it.enabled }
     val totalAlertsFolded: Int get() = bundles.sumOf { it.events.size }
@@ -136,6 +139,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _bannerDismissedForBuild = MutableStateFlow<Int?>(null)
     private val _scrollToUpdatesToken = MutableStateFlow(0)
     private val _scrollToBundleRequest = MutableStateFlow<BundleScrollRequest?>(null)
+    private val _expandedSettingsSections = MutableStateFlow(
+        initialExpandedSettingsSections(
+            hasNotificationPermission = _hasNotifPerm.value,
+            hasNotificationAccess = _hasNotifAccess.value,
+            isIgnoringBatteryOptimizations = _isIgnoringBatteryOpt.value
+        )
+    )
     private var nextBundleScrollToken = 1L
 
     private val _toasts = MutableSharedFlow<UiToast>(extraBufferCapacity = 8)
@@ -180,9 +190,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 combine(
                     _updateStatus,
                     _bannerDismissedForBuild,
-                    combine(_scrollToUpdatesToken, _scrollToBundleRequest) { uToken, bReq -> uToken to bReq }
-                ) { updateStatus, dismissedBuild, scrollPair ->
-                    Triple(updateStatus, dismissedBuild, scrollPair)
+                    combine(
+                        _scrollToUpdatesToken,
+                        _scrollToBundleRequest,
+                        _expandedSettingsSections
+                    ) { uToken, bReq, expSettings -> Triple(uToken, bReq, expSettings) }
+                ) { updateStatus, dismissedBuild, scrollTriple ->
+                    Triple(updateStatus, dismissedBuild, scrollTriple)
                 }
             ) { setupFlags, updateFlags -> setupFlags to updateFlags }
         ) { simRuleId, inspectedId, inspectedEv, prefsLoaded, combinedFlags ->
@@ -199,7 +213,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updateFlags.first,
                 updateFlags.second,
                 updateFlags.third.first,
-                updateFlags.third.second
+                updateFlags.third.second,
+                updateFlags.third.third
             )
         }
     ) { first, second, extra ->
@@ -225,7 +240,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updateStatus = extra.updateStatus,
             bannerDismissedForBuild = extra.bannerDismissedForBuild,
             scrollToUpdatesToken = extra.scrollToUpdatesToken,
-            scrollToBundleRequest = extra.scrollToBundleRequest
+            scrollToBundleRequest = extra.scrollToBundleRequest,
+            expandedSettingsSections = extra.expandedSettingsSections
         )
     }.stateIn(
         scope = viewModelScope,
@@ -274,6 +290,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _currentTab.value = tab
         if (previous == AppTab.BUNDLES && tab != AppTab.BUNDLES) {
             collapseAllBundles()
+        }
+    }
+
+    fun toggleSettingsSection(section: SettingsSection) {
+        val current = _expandedSettingsSections.value
+        _expandedSettingsSections.value = if (section in current) {
+            current - section
+        } else {
+            current + section
         }
     }
 
@@ -373,6 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (openSettingsTab) {
             val previous = _currentTab.value
             _currentTab.value = AppTab.SETTINGS
+            _expandedSettingsSections.value = _expandedSettingsSections.value + SettingsSection.ABOUT
             _scrollToUpdatesToken.value = _scrollToUpdatesToken.value + 1
             if (previous == AppTab.BUNDLES) {
                 collapseAllBundles()
@@ -1183,6 +1209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val updateStatus: AppUpdateStatus,
         val bannerDismissedForBuild: Int?,
         val scrollToUpdatesToken: Int,
-        val scrollToBundleRequest: BundleScrollRequest?
+        val scrollToBundleRequest: BundleScrollRequest?,
+        val expandedSettingsSections: Set<SettingsSection>
     )
 }

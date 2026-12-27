@@ -364,6 +364,14 @@ class BatteryOptimizationTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("settings_section_summary_status", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("All set", substring = false)
+        composeTestRule.onNodeWithTag("settings_battery_optimization_status").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("settings_section_header_status").performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("settings_battery_optimization_status")
             .assertIsDisplayed()
             .assertTextContains("Background use: Allowed", substring = false)

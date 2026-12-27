@@ -226,6 +226,10 @@ class UserPreferencesRepository(private val context: Context) {
         DiagnosticLogger.setEnabled(context, prefs.diagnosticLoggingEnabled)
     }
 
+    internal suspend fun clearAllForTest() {
+        context.alertFoldDataStore.edit { it.clear() }
+    }
+
     companion object {
         fun encodeTriggerWords(words: List<String>): String {
             val array = JSONArray()

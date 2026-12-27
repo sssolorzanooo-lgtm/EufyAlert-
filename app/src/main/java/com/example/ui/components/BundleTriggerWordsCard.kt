@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +61,8 @@ fun BundleTriggerWordsCard(
     onAddWord: (String) -> Unit,
     onRemoveWord: (String) -> Unit,
     onResetDefaults: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     var draft by remember { mutableStateOf("") }
     val defaultNormalized = remember {
@@ -76,41 +78,40 @@ fun BundleTriggerWordsCard(
         }
     }
 
-    Surface(
-        color = SlateSurface,
-        shape = RoundedCornerShape(20.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, SignalAmber.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-            .testTag("settings_trigger_words_card")
-    ) {
+    val bodyContent: @Composable () -> Unit = {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (embedded) 10.dp else 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .then(if (embedded) Modifier.testTag("settings_trigger_words_card") else Modifier)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AmberContainer)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FilterAlt,
-                        contentDescription = null,
-                        tint = SignalAmber,
-                        modifier = Modifier.size(22.dp)
-                    )
+                if (!embedded) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AmberContainer)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FilterAlt,
+                            contentDescription = null,
+                            tint = SignalAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
                 }
-                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_trigger_words_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (embedded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                        fontWeight = if (embedded) FontWeight.Medium else FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -146,7 +147,11 @@ fun BundleTriggerWordsCard(
             }
 
             Text(
-                text = stringResource(R.string.settings_trigger_words_body),
+                text = if (embedded) {
+                    "Requires a matching device and at least one word below."
+                } else {
+                    stringResource(R.string.settings_trigger_words_body)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -220,6 +225,47 @@ fun BundleTriggerWordsCard(
                         modifier = Modifier.padding(12.dp)
                     )
                 }
+            } else if (embedded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    triggerWords.forEachIndexed { index, word ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = SteelBorder.copy(alpha = 0.5f),
+                                thickness = 1.dp
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trigger_word_row_${word.lowercase().replace(" ", "_")}")
+                        ) {
+                            Text(
+                                text = word,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 10.dp)
+                            )
+                            IconButton(
+                                onClick = { onRemoveWord(word) },
+                                modifier = Modifier.testTag(
+                                    "trigger_word_remove_${word.lowercase().replace(" ", "_")}"
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove $word",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     triggerWords.forEach { word ->
@@ -265,6 +311,23 @@ fun BundleTriggerWordsCard(
                     }
                 }
             }
+        }
+    }
+
+    if (embedded) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            bodyContent()
+        }
+    } else {
+        Surface(
+            color = SlateSurface,
+            shape = RoundedCornerShape(20.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .border(1.dp, SignalAmber.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                .testTag("settings_trigger_words_card")
+        ) {
+            bodyContent()
         }
     }
 }

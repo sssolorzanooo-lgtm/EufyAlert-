@@ -50,22 +50,19 @@ import com.example.ui.theme.SteelBorder
 fun RingerIconPickerCard(
     selectedKey: String,
     onSelectIcon: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     val selectedOption = RingerIconOption.fromKey(selectedKey)
     val rows = RingerIconOption.entries.chunked(3)
 
-    Surface(
-        color = SlateSurface,
-        shape = RoundedCornerShape(20.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, SignalAmber.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-            .testTag("settings_ringer_icon_card")
-    ) {
+    val bodyContent: @Composable () -> Unit = {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .then(if (embedded) Modifier.testTag("settings_ringer_icon_card") else Modifier)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -74,7 +71,8 @@ fun RingerIconPickerCard(
             ) {
                 Text(
                     text = stringResource(R.string.settings_ringer_icon_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (embedded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                    fontWeight = if (embedded) FontWeight.Medium else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
@@ -109,7 +107,11 @@ fun RingerIconPickerCard(
             }
 
             Text(
-                text = stringResource(R.string.settings_ringer_icon_subtitle),
+                text = if (embedded) {
+                    "Gold icon shown on doorbell ringing alerts."
+                } else {
+                    stringResource(R.string.settings_ringer_icon_subtitle)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -134,6 +136,23 @@ fun RingerIconPickerCard(
                     }
                 }
             }
+        }
+    }
+
+    if (embedded) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            bodyContent()
+        }
+    } else {
+        Surface(
+            color = SlateSurface,
+            shape = RoundedCornerShape(20.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .border(1.dp, SignalAmber.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                .testTag("settings_ringer_icon_card")
+        ) {
+            bodyContent()
         }
     }
 }

@@ -514,9 +514,18 @@ class DiagnosticsAndSilentPolicyTest {
             "These may be useful for police or insurance. Only images received in notifications are saved, not video. " +
             "Export important images to keep a separate copy, since auto-delete may remove them from the app."
 
+        // Expand Storage to inspect Save Thumbnail's full theft recovery description
+        composeTestRule.onNodeWithTag("settings_section_header_storage").performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("settings_save_thumbnail_description", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextContains(expectedDesc, substring = false)
+
+        // Collapse Storage and expand About to inspect Diagnostics
+        composeTestRule.onNodeWithTag("settings_section_header_storage").performClick()
+        composeTestRule.onNodeWithTag("settings_section_header_about").performClick()
+        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("settings_diagnostics_card")
             .assertIsDisplayed()

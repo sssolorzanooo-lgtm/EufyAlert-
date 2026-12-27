@@ -357,6 +357,9 @@ class ReliabilityAndBehaviorUpdatesTest {
             )
             db.alertBundleDao().upsertBundle(oldExisting)
 
+            // Start from an unset DataStore regardless of test execution order.
+            prefsRepo.clearAllForTest()
+
             // Migrate while auto_delete_days is unset and an existing bundle is present.
             prefsRepo.ensureAutoDeleteDefaultMigrated(hasExistingBundles = true, nowMillis = now)
             val migratedPrefs = prefsRepo.preferences.first()

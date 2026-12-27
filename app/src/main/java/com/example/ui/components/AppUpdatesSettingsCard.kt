@@ -58,21 +58,18 @@ fun AppUpdatesSettingsCard(
     onDownloadUpdate: (AppReleaseInfo) -> Unit,
     onOpenInstallPermissionSettings: () -> Unit,
     onInstallDownloadedUpdate: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     val isBusy = updateStatus is AppUpdateStatus.Checking || updateStatus is AppUpdateStatus.Downloading
 
-    Surface(
-        color = SlateSurface,
-        shape = RoundedCornerShape(20.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, InfoSky.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-            .testTag("settings_app_updates_card")
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .then(if (embedded) Modifier.testTag("settings_app_updates_card") else Modifier)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -81,22 +78,22 @@ fun AppUpdatesSettingsCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(if (embedded) 34.dp else 40.dp)
+                        .clip(RoundedCornerShape(if (embedded) 10.dp else 12.dp))
                         .background(InfoSkyContainer)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SystemUpdate,
                         contentDescription = null,
                         tint = InfoSky,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (embedded) 18.dp else 22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_updates_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (embedded) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -313,6 +310,23 @@ fun AppUpdatesSettingsCard(
                     color = if (isBusy) MaterialTheme.colorScheme.onSurfaceVariant else InfoSky
                 )
             }
+        }
+    }
+
+    if (embedded) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            content()
+        }
+    } else {
+        Surface(
+            color = SlateSurface,
+            shape = RoundedCornerShape(20.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .border(1.dp, InfoSky.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                .testTag("settings_app_updates_card")
+        ) {
+            content()
         }
     }
 }

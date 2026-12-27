@@ -384,6 +384,8 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
                             onInstallDownloadedUpdate = viewModel::installDownloadedUpdate,
                             scrollToUpdatesToken = state.scrollToUpdatesToken,
+                            expandedSections = state.expandedSettingsSections,
+                            onToggleSection = viewModel::toggleSettingsSection,
                             modifier = contentModifier
                         )
                         }
