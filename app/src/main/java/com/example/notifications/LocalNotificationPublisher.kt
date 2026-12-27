@@ -260,7 +260,8 @@ class LocalNotificationPublisher(private val context: Context) {
         maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
         showOverflowLink: Boolean = true,
         compactGridLargeBundles: Boolean = false,
-        ringerIconKey: String = com.example.data.RingerIconOption.DEFAULT.key
+        ringerIconKey: String = com.example.data.RingerIconOption.DEFAULT.key,
+        nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
         createChannelIfNeeded()
 
@@ -277,9 +278,11 @@ class LocalNotificationPublisher(private val context: Context) {
 
         val bundle = item.bundle
         val events = item.sortedEvents
-        val coverDisplay = item.resolveCoverDisplay()
+        val coverDisplay = item.resolveCoverDisplay(nowMillis)
         val best = coverDisplay.coverEvent
         val safeNotifId = safeNotificationId(bundle.notificationId)
+        val isRinging = coverDisplay.isRinging
+        val isEndedRinging = isRinging && bundle.isFollowUpWindowEnded(nowMillis)
 
         // Clean up any child notifications left over from earlier group-based builds.
         cancelLegacyGroupChildren("$LEGACY_GROUP_KEY_PREFIX${bundle.id}", keepId = safeNotifId)
@@ -295,13 +298,34 @@ class LocalNotificationPublisher(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Header tap fires the winning priority event's copied Eufy action directly (zero trampoline).
-        val winnerPendingIntent = best?.let {
-            EventActionVault.getPendingIntent(it.id, it.sourceKey)
-        } ?: fallbackBundlePendingIntent
+        val endedRingingPendingIntent: PendingIntent? = if (isEndedRinging) {
+            val primaryRinging = coverDisplay.ringingEvent
+            val closestSameDoorbell = primaryRinging?.let {
+                CameraPriorityMatcher.findClosestSameDoorbellNonRingingEvent(events, it)
+            }
+            PendingIntent.getActivity(
+                context,
+                safeNotifId xor 0x52494E47,
+                RingingLaunchActivity.createIntent(
+                    context = context,
+                    closestSameDoorbellEventId = closestSameDoorbell?.id,
+                    ringingEventId = primaryRinging?.id,
+                    fallbackPackageName = bundle.packageName
+                ),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            null
+        }
+
+        // Open window: header tap fires winning event's copied Eufy action directly (zero trampoline).
+        // Ended ringing window: always routes through RingingLaunchActivity (closest same-doorbell ->
+        // ringing live view -> eufy app), never opening any EufyAlert screen.
+        val winnerPendingIntent = endedRingingPendingIntent
+            ?: best?.let { EventActionVault.getPendingIntent(it.id, it.sourceKey) }
+            ?: fallbackBundlePendingIntent
 
         val summaryTitle = coverDisplay.title
-        val isRinging = coverDisplay.isRinging
         val baseSubtitle = CameraPriorityMatcher.stripAnkerEufy(best?.caption.orEmpty())
         val collapsedSubtitle = CameraPriorityMatcher.formatCoverSubtitle(
             event = best,
@@ -421,8 +445,12 @@ class LocalNotificationPublisher(private val context: Context) {
                             setTextViewText(cellIds.labelId, formatCompactGridLabel(ev))
                             setTextViewText(cellIds.timeId, timeFmt.format(Date(ev.capturedAtMillis)))
 
-                            val cellIntent = EventActionVault.getPendingIntent(ev.id, ev.sourceKey)
-                                ?: fallbackBundlePendingIntent
+                            val cellIntent = if (endedRingingPendingIntent != null && CameraPriorityMatcher.isRingingEvent(ev)) {
+                                endedRingingPendingIntent
+                            } else {
+                                EventActionVault.getPendingIntent(ev.id, ev.sourceKey)
+                                    ?: fallbackBundlePendingIntent
+                            }
                             setOnClickPendingIntent(cellIds.containerId, cellIntent)
                         }
                     }
@@ -462,8 +490,12 @@ class LocalNotificationPublisher(private val context: Context) {
                         )
                         setTextViewText(rowIds.timeId, timeFmt.format(Date(ev.capturedAtMillis)))
 
-                        val rowIntent = EventActionVault.getPendingIntent(ev.id, ev.sourceKey)
-                            ?: fallbackBundlePendingIntent
+                        val rowIntent = if (endedRingingPendingIntent != null && CameraPriorityMatcher.isRingingEvent(ev)) {
+                            endedRingingPendingIntent
+                        } else {
+                            EventActionVault.getPendingIntent(ev.id, ev.sourceKey)
+                                ?: fallbackBundlePendingIntent
+                        }
                         setOnClickPendingIntent(rowIds.containerId, rowIntent)
                     }
                 }
@@ -555,11 +587,15 @@ class LocalNotificationPublisher(private val context: Context) {
             .setAutoCancel(false)
             .setContentIntent(winnerPendingIntent)
             .setStyle(fallbackStyle)
-            .addAction(
-                0,
-                context.getString(R.string.notif_action_view_timeline),
-                fallbackBundlePendingIntent
-            )
+            .apply {
+                if (!isEndedRinging) {
+                    addAction(
+                        0,
+                        context.getString(R.string.notif_action_view_timeline),
+                        fallbackBundlePendingIntent
+                    )
+                }
+            }
 
         val manager = NotificationManagerCompat.from(context)
         return try {
@@ -670,7 +706,8 @@ class LocalNotificationPublisher(private val context: Context) {
         ringerIconKey: String,
         maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
         showOverflowLink: Boolean = true,
-        compactGridLargeBundles: Boolean = false
+        compactGridLargeBundles: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
     ): List<String> {
         val activeIds = getActiveBundleNotificationIds()
         if (activeIds.isEmpty()) return emptyList()
@@ -682,7 +719,7 @@ class LocalNotificationPublisher(private val context: Context) {
                     item.bundle.status != com.example.data.BundleStatus.DISMISSED &&
                     !item.bundle.isSwiped &&
                     safeNotificationId(item.bundle.notificationId) in activeIds &&
-                    item.resolveCoverDisplay().isRinging
+                    item.resolveCoverDisplay(nowMillis).isRinging
             }
             .forEach { item ->
                 val notifId = safeNotificationId(item.bundle.notificationId)
@@ -694,13 +731,48 @@ class LocalNotificationPublisher(private val context: Context) {
                     maxOtherRows = maxOtherRows,
                     showOverflowLink = showOverflowLink,
                     compactGridLargeBundles = compactGridLargeBundles,
-                    ringerIconKey = ringerIconKey
+                    ringerIconKey = ringerIconKey,
+                    nowMillis = nowMillis
                 )
                 if (posted) {
                     updatedBundleIds.add(item.bundle.id)
                 }
             }
         return updatedBundleIds
+    }
+
+    /**
+     * Silently updates a single ringing bundle notification to "Doorbell was Rung" ONLY if that
+     * notification is still active in the shade. Never recreates swiped or removed notifications.
+     */
+    suspend fun updateEndedRingingNotificationIfActive(
+        item: BundleWithEvents,
+        ringerIconKey: String,
+        maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
+        showOverflowLink: Boolean = true,
+        compactGridLargeBundles: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val bundle = item.bundle
+        if (bundle.notificationId == 0 ||
+            bundle.status == com.example.data.BundleStatus.DISMISSED ||
+            bundle.isSwiped ||
+            !bundle.isFollowUpWindowEnded(nowMillis) ||
+            !item.resolveCoverDisplay(nowMillis).isRinging
+        ) {
+            return false
+        }
+        val notifId = safeNotificationId(bundle.notificationId)
+        if (notifId !in getActiveBundleNotificationIds()) return false
+        return publishBundleNotification(
+            item = item,
+            silentUpdate = true,
+            maxOtherRows = maxOtherRows,
+            showOverflowLink = showOverflowLink,
+            compactGridLargeBundles = compactGridLargeBundles,
+            ringerIconKey = ringerIconKey,
+            nowMillis = nowMillis
+        )
     }
 
     fun tryOpenSourceApp(packageName: String): Boolean {

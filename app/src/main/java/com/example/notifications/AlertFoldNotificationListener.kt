@@ -730,6 +730,7 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                     }
                     swipedIds.forEach { id ->
                         postedBundleIds.remove(id)
+                        RingingExpiryScheduler.cancel(applicationContext, id)
                     }
                     Log.i(TAG, "User dismissed summary notifId=$notifId (reason=$reason, label=$swipeReason); kept windows open for bundles=$swipedIds.")
                 }
@@ -873,6 +874,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 sourcePkg = sourcePkg,
                 windowEndsAtMillis = updatedBundle.bundle.windowEndsAtMillis
             )
+        } else if (updatedBundle.bundle.status == BundleStatus.READY) {
+            RingingExpiryScheduler.scheduleOrUpdate(applicationContext, updatedBundle)
         }
     }
 
@@ -905,6 +908,7 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 windowEndsAtMillis = item.bundle.windowEndsAtMillis
             )
         }
+        RingingExpiryScheduler.rescheduleAll(applicationContext)
     }
 
     private fun ensureWindowFinalizerScheduled(
@@ -1036,6 +1040,7 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 bundleId = finalized.bundle.id,
                 forceSilentUpdate = finalized.bundle.hasPostedNotification
             )
+            RingingExpiryScheduler.scheduleOrUpdate(applicationContext, finalized)
         }
         postedBundleIds.remove(bundleId)
     }

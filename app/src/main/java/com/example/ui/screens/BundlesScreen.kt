@@ -132,6 +132,7 @@ fun BundlesScreen(
     onReapplyPriority: (bundleId: String) -> Unit,
     onInspectEvent: (bundleId: String, event: CameraEventEntity) -> Unit,
     onOpenEvent: (event: CameraEventEntity, fallbackPackageName: String, appName: String) -> Unit,
+    onOpenEndedRingingDoorbell: (BundleWithEvents) -> Unit = {},
     onGoToRules: () -> Unit,
     onClearAllBundles: () -> Unit,
     ringerIconKey: String = RingerIconOption.DEFAULT.key,
@@ -310,7 +311,8 @@ fun BundlesScreen(
                                     onOpenApp = { onOpenApp(item.bundle.packageName, item.bundle.appName) },
                                     onReapplyPriority = { onReapplyPriority(item.bundle.id) },
                                     onInspectEvent = { ev -> onInspectEvent(item.bundle.id, ev) },
-                                    onOpenEvent = { ev -> onOpenEvent(ev, item.bundle.packageName, item.bundle.appName) }
+                                    onOpenEvent = { ev -> onOpenEvent(ev, item.bundle.packageName, item.bundle.appName) },
+                                    onOpenEndedRingingDoorbell = { onOpenEndedRingingDoorbell(item) }
                                 )
                             }
                         )
@@ -617,12 +619,13 @@ private fun AlertBundleCard(
     onOpenApp: () -> Unit,
     onReapplyPriority: () -> Unit,
     onInspectEvent: (CameraEventEntity) -> Unit,
-    onOpenEvent: (CameraEventEntity) -> Unit
+    onOpenEvent: (CameraEventEntity) -> Unit,
+    onOpenEndedRingingDoorbell: () -> Unit = {}
 ) {
     val bundle = item.bundle
     val events = item.sortedEvents
     val waves = item.eventWaves()
-    val coverDisplay = item.resolveCoverDisplay()
+    val coverDisplay = item.resolveCoverDisplay(nowMillis)
     val best = coverDisplay.coverEvent
     val appAccent = Color(bundle.accentHex)
     val isCollecting = bundle.status == BundleStatus.COLLECTING
@@ -630,6 +633,7 @@ private fun AlertBundleCard(
     val statusReasonEntry = bundle.resolveStatusReason(nowMillis)
     val latestEventMillis = events.maxOfOrNull { it.capturedAtMillis } ?: bundle.updatedAtMillis
     val isRinging = coverDisplay.isRinging
+    val isEndedRinging = isRinging && bundle.isFollowUpWindowEnded(nowMillis)
     val borderColor = when {
         isCollecting -> SignalAmber.copy(alpha = 0.65f)
         isRinging -> SignalAmber.copy(alpha = 0.55f)
@@ -688,9 +692,14 @@ private fun AlertBundleCard(
                                 if (isRinging) SignalAmber.copy(alpha = 0.7f) else SteelBorder,
                                 RoundedCornerShape(12.dp)
                             )
-                            .clickable(enabled = best != null) {
-                                best?.let { onInspectEvent(it) }
+                            .clickable(enabled = best != null || isEndedRinging) {
+                                if (isEndedRinging) {
+                                    onOpenEndedRingingDoorbell()
+                                } else {
+                                    best?.let { onInspectEvent(it) }
+                                }
                             }
+                            .testTag("bundle_collapsed_thumb_${bundle.id}")
                     ) {
                         CameraThumbnail(
                             imageRef = coverDisplay.imageRef,
@@ -848,9 +857,14 @@ private fun AlertBundleCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clickable(enabled = best != null) {
-                                best?.let { onInspectEvent(it) }
+                            .clickable(enabled = best != null || isEndedRinging) {
+                                if (isEndedRinging) {
+                                    onOpenEndedRingingDoorbell()
+                                } else {
+                                    best?.let { onInspectEvent(it) }
+                                }
                             }
+                            .testTag("bundle_expanded_hero_${bundle.id}")
                     ) {
                         CameraThumbnail(
                             imageRef = coverDisplay.imageRef,
@@ -1210,14 +1224,28 @@ private fun AlertBundleCard(
                                     )
                                 }
                                 wave.events.forEachIndexed { evIdx, event ->
+                                    val isRingingRowAfterExpiry = isEndedRinging &&
+                                        com.example.data.CameraPriorityMatcher.isRingingEvent(event)
                                     TimelineEventRow(
                                         event = event,
                                         isBest = event.id == best?.id,
                                         isManual = bundle.isManualCover && event.id == best?.id,
                                         isFirst = evIdx == 0,
                                         isLast = evIdx == wave.events.lastIndex,
-                                        onOpenEvent = { onOpenEvent(event) },
-                                        onInspectThumbnail = { onInspectEvent(event) }
+                                        onOpenEvent = {
+                                            if (isRingingRowAfterExpiry) {
+                                                onOpenEndedRingingDoorbell()
+                                            } else {
+                                                onOpenEvent(event)
+                                            }
+                                        },
+                                        onInspectThumbnail = {
+                                            if (isRingingRowAfterExpiry) {
+                                                onOpenEndedRingingDoorbell()
+                                            } else {
+                                                onInspectEvent(event)
+                                            }
+                                        }
                                     )
                                 }
                             }

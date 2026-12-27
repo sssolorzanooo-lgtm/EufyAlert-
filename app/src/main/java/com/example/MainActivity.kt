@@ -309,6 +309,7 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onReapplyPriority = viewModel::reapplyPriorityOrder,
                             onInspectEvent = viewModel::inspectEvent,
                             onOpenEvent = viewModel::openCapturedEvent,
+                            onOpenEndedRingingDoorbell = viewModel::openEndedRingingDoorbell,
                             onGoToRules = { viewModel.selectTab(AppTab.RULES) },
                             onClearAllBundles = viewModel::clearAllBundles,
                             ringerIconKey = state.preferences.ringerIconKey,

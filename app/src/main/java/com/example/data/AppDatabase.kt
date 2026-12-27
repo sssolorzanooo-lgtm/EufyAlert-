@@ -200,6 +200,10 @@ interface AlertBundleDao {
     @Query("SELECT * FROM alert_bundles WHERE status = 'COLLECTING' ORDER BY windowEndsAtMillis ASC")
     suspend fun getCollectingBundlesSnapshot(): List<BundleWithEvents>
 
+    @Transaction
+    @Query("SELECT * FROM alert_bundles WHERE status = 'READY' AND extendUntilMillis > 0 ORDER BY extendUntilMillis ASC")
+    suspend fun getReadyWithExtendWindowBundlesSnapshot(): List<BundleWithEvents>
+
     @Query("SELECT * FROM alert_bundles ORDER BY updatedAtMillis DESC")
     suspend fun getAllBundlesSnapshot(): List<AlertBundleEntity>
 

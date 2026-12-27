@@ -722,6 +722,9 @@ class AlertBundlerRepository(
     suspend fun getCollectingBundlesSnapshot(): List<BundleWithEvents> =
         bundleDao.getCollectingBundlesSnapshot()
 
+    suspend fun getReadyWithExtendWindowBundlesSnapshot(): List<BundleWithEvents> =
+        bundleDao.getReadyWithExtendWindowBundlesSnapshot()
+
     /**
      * Marks a collecting bundle READY, starts the sliding follow-up window (default 3 min),
      * and re-runs device title priority across all collected events.

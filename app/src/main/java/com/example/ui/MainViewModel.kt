@@ -268,6 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 minUpdatedAtMillis = initialPrefs.autoDeleteProtectedBeforeMillis,
                 notifyUser = false
             )
+            com.example.notifications.RingingExpiryScheduler.rescheduleAll(getApplication())
             if (AppUpdateManager.shouldAutoCheckNow(
                     lastCheckMillis = initialPrefs.lastUpdateCheckMillis,
                     nowMillis = System.currentTimeMillis()
@@ -561,6 +562,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val target = repository.getBundleWithEvents(bundleId)
             repository.dismissBundle(bundleId)
+            com.example.notifications.RingingExpiryScheduler.cancel(getApplication(), bundleId)
             if (target != null) {
                 notificationPublisher.cancelBundleNotification(target.bundle.notificationId)
             }
@@ -612,6 +614,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun openEndedRingingDoorbell(item: BundleWithEvents) {
+        val primaryRinging = item.resolveCoverDisplay(System.currentTimeMillis()).ringingEvent
+            ?: com.example.data.CameraPriorityMatcher.findPrimaryRingingEvent(item.sortedEvents)
+        val closestSameDoorbell = primaryRinging?.let {
+            com.example.data.CameraPriorityMatcher.findClosestSameDoorbellNonRingingEvent(
+                events = item.sortedEvents,
+                ringingEvent = it
+            )
+        }
+        com.example.notifications.EventActionVault.launchEndedRingingDoorbellAction(
+            context = getApplication(),
+            closestSameDoorbellEventId = closestSameDoorbell?.id,
+            ringingEventId = primaryRinging?.id,
+            fallbackPackageName = item.bundle.packageName
+        )
     }
 
     fun closeInspector() {

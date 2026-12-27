@@ -63,53 +63,92 @@ object EventActionVault {
         return actionsByEventId[eventId]?.contentIntent != null
     }
 
+    private fun trySendPendingIntent(context: Context, eventId: String): Boolean {
+        if (eventId.isBlank()) return false
+        val pendingIntent = actionsByEventId[eventId]?.contentIntent ?: return false
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+                pendingIntent.send(context, 0, null, null, null, null, options)
+            } else {
+                pendingIntent.send()
+            }
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Copied PendingIntent expired/failed for eventId=$eventId", err)
+            actionsByEventId.remove(eventId)
+        }.getOrDefault(false)
+    }
+
+    private fun tryLaunchSourceApp(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun launchEventAction(
         context: Context,
         eventId: String,
         sourceKey: String,
         fallbackPackageName: String
     ): EventLaunchResult {
-        val pendingIntent = getPendingIntent(eventId, sourceKey)
-        if (pendingIntent != null) {
-            val sent = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val options = ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
-                        .toBundle()
-                    pendingIntent.send(context, 0, null, null, null, null, options)
-                } else {
-                    pendingIntent.send()
-                }
-                true
-            }.onFailure { err ->
-                Log.w(TAG, "Copied PendingIntent expired/failed for eventId=$eventId", err)
-                actionsByEventId.remove(eventId)
-            }.getOrDefault(false)
-
-            if (sent) {
-                return EventLaunchResult.OPENED_EVENT
-            }
+        if (trySendPendingIntent(context, eventId)) {
+            return EventLaunchResult.OPENED_EVENT
         }
 
         // Graceful fallback: open source app directly if installed.
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(fallbackPackageName)
-        if (launchIntent != null) {
-            launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching {
-                context.startActivity(launchIntent)
-                true
-            }.getOrDefault(false)
-            if (launched) {
-                return EventLaunchResult.FALLBACK_APP_LAUNCHED
-            }
+        if (tryLaunchSourceApp(context, fallbackPackageName)) {
+            return EventLaunchResult.FALLBACK_APP_LAUNCHED
         }
         return EventLaunchResult.UNAVAILABLE
+    }
+
+    /**
+     * Launches the target for a ringing doorbell bundle after its follow-up window has ended.
+     * Strictly never opens an EufyAlert screen:
+     * 1. Tries [closestSameDoorbellEventId]'s copied link.
+     * 2. If missing or expired/failed, tries [ringingEventId]'s live view link.
+     * 3. If neither works, launches [fallbackPackageName] (the eufy app).
+     */
+    fun launchEndedRingingDoorbellAction(
+        context: Context,
+        closestSameDoorbellEventId: String?,
+        ringingEventId: String?,
+        fallbackPackageName: String
+    ): EndedRingingLaunchResult {
+        if (!closestSameDoorbellEventId.isNullOrBlank() &&
+            trySendPendingIntent(context, closestSameDoorbellEventId)
+        ) {
+            return EndedRingingLaunchResult.OPENED_CLOSEST_SAME_DOORBELL
+        }
+        if (!ringingEventId.isNullOrBlank() &&
+            trySendPendingIntent(context, ringingEventId)
+        ) {
+            return EndedRingingLaunchResult.OPENED_RINGING_LIVE_VIEW
+        }
+        if (tryLaunchSourceApp(context, fallbackPackageName)) {
+            return EndedRingingLaunchResult.OPENED_SOURCE_APP
+        }
+        return EndedRingingLaunchResult.UNAVAILABLE
     }
 
     fun pruneTo(activeEventIds: Set<String>, activeSourceKeys: Set<String>) {
         actionsByEventId.keys.retainAll(activeEventIds)
         actionsBySourceKey.keys.retainAll(activeSourceKeys)
     }
+}
+
+enum class EndedRingingLaunchResult {
+    OPENED_CLOSEST_SAME_DOORBELL,
+    OPENED_RINGING_LIVE_VIEW,
+    OPENED_SOURCE_APP,
+    UNAVAILABLE
 }

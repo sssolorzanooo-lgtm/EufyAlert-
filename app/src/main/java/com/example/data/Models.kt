@@ -111,11 +111,14 @@ data class AlertBundleEntity(
         if (statusReason.isNotBlank()) {
             return statusReason to (statusReasonAtMillis.takeIf { it > 0L } ?: updatedAtMillis)
         }
-        if (status == BundleStatus.READY && extendUntilMillis > 0L && nowMillis >= extendUntilMillis) {
+        if (isFollowUpWindowEnded(nowMillis)) {
             return BundleReasons.FOLLOW_UP_WINDOW_ENDED to extendUntilMillis
         }
         return null
     }
+
+    fun isFollowUpWindowEnded(nowMillis: Long): Boolean =
+        status == BundleStatus.READY && extendUntilMillis > 0L && nowMillis >= extendUntilMillis
 }
 
 @Entity(
@@ -168,11 +171,12 @@ data class BundleWithEvents(
      * anything into any event's imageRef. Uses [CameraPriorityMatcher.resolveBundleDisplay] as the
      * single source of truth shared with notifications, saved bundle titles, and the in-app list.
      */
-    fun resolveCoverDisplay(): CoverDisplay =
+    fun resolveCoverDisplay(nowMillis: Long = System.currentTimeMillis()): CoverDisplay =
         CameraPriorityMatcher.resolveBundleDisplay(
             events = sortedEvents,
             coverEvent = bestEvent,
-            fallbackTitle = bundle.title
+            fallbackTitle = bundle.title,
+            followUpWindowEnded = bundle.isFollowUpWindowEnded(nowMillis)
         )
 
     val spanSeconds: Int
@@ -383,6 +387,47 @@ object CameraPriorityMatcher {
         return formatEventLabel(event)
     }
 
+    const val DOORBELL_WAS_RUNG_TITLE = "Doorbell was Rung"
+
+    private val leadingRingingRegex = Regex("^ringing\\s+", RegexOption.IGNORE_CASE)
+
+    /**
+     * Canonical normalized device name for matching a ringing doorbell alert with non-ringing
+     * alerts from the exact same doorbell. Strips "Anker"/"Eufy", rank prefixes, and leading
+     * "Ringing " so "Ringing Doorbell" matches "Doorbell" without ever matching another camera.
+     */
+    fun deviceMatchKey(event: CameraEventEntity): String {
+        val fromMatch = extractMatchedTitle(event.matchLabel)
+            ?.takeIf { !it.equals("Alert", ignoreCase = true) && !it.equals("Ringing", ignoreCase = true) }
+        val rawBase = fromMatch ?: cleanDisplayTitle(event.cameraZone)
+        val withoutRinging = leadingRingingRegex.replace(rawBase.trim(), "").trim()
+        val normalized = normalizeText(withoutRinging)
+        return normalized.takeIf { it.isNotEmpty() && it != "ringing" && it != "unranked" && it != "alert" }.orEmpty()
+    }
+
+    /**
+     * Finds the non-ringing alert from the exact same doorbell that is closest in time to
+     * [ringingEvent]. Never returns an event from a different camera or another ringing event.
+     * Ties prefer the newer event.
+     */
+    fun findClosestSameDoorbellNonRingingEvent(
+        events: List<CameraEventEntity>,
+        ringingEvent: CameraEventEntity
+    ): CameraEventEntity? {
+        val targetKey = deviceMatchKey(ringingEvent)
+        if (targetKey.isEmpty()) return null
+        return events
+            .filter { ev ->
+                ev.id != ringingEvent.id &&
+                    !isRingingEvent(ev) &&
+                    deviceMatchKey(ev) == targetKey
+            }
+            .minWithOrNull(
+                compareBy<CameraEventEntity> { kotlin.math.abs(it.capturedAtMillis - ringingEvent.capturedAtMillis) }
+                    .thenByDescending { it.capturedAtMillis }
+            )
+    }
+
     /**
      * Picks the primary ringing event when any event in [events] is ringing.
      * Prefers an explicit Doorbell match, then an event that already has a thumbnail,
@@ -412,6 +457,7 @@ object CameraPriorityMatcher {
      * Rules:
      * 1. If ANY event in [events] is ringing, [CoverDisplay.isRinging] is true and
      *    [CoverDisplay.title] uses the primary ringing device's label (preferring doorbell),
+     *    or [DOORBELL_WAS_RUNG_TITLE] once [followUpWindowEnded] is true,
      *    even if a different event (or manual cover pick) supplies the picture.
      * 2. Thumbnail uses [coverEvent]'s own picture when present; otherwise, when ringing,
      *    borrows from the highest-ranked other device in device priority order with a picture,
@@ -420,7 +466,8 @@ object CameraPriorityMatcher {
     fun resolveBundleDisplay(
         events: List<CameraEventEntity>,
         coverEvent: CameraEventEntity?,
-        fallbackTitle: String = ""
+        fallbackTitle: String = "",
+        followUpWindowEnded: Boolean = false
     ): CoverDisplay {
         val primaryRinging = findPrimaryRingingEvent(events)
         val isRinging = if (events.isNotEmpty()) {
@@ -429,6 +476,7 @@ object CameraPriorityMatcher {
             fallbackTitle.contains("ringing", ignoreCase = true)
         }
         val title = when {
+            primaryRinging != null && followUpWindowEnded -> DOORBELL_WAS_RUNG_TITLE
             primaryRinging != null -> formatEventLabel(primaryRinging)
             else -> formatHeadlineForBest(coverEvent)
         }.ifBlank { cleanDisplayTitle(fallbackTitle) }
