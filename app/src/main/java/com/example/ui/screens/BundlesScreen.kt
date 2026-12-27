@@ -581,7 +581,7 @@ private fun AlertBundleCard(
     val isCollecting = bundle.status == BundleStatus.COLLECTING
     val isExtending = bundle.status == BundleStatus.READY && bundle.extendUntilMillis > nowMillis
     val latestEventMillis = events.maxOfOrNull { it.capturedAtMillis } ?: bundle.updatedAtMillis
-    val isRinging = best != null && com.example.data.CameraPriorityMatcher.isRingingEvent(best)
+    val isRinging = coverDisplay.isRinging
     val borderColor = when {
         isCollecting -> SignalAmber.copy(alpha = 0.65f)
         isRinging -> SignalAmber.copy(alpha = 0.55f)
@@ -654,9 +654,7 @@ private fun AlertBundleCard(
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        val displayTitle = best?.let { com.example.data.CameraPriorityMatcher.formatEventLabel(it) }
-                            ?.ifBlank { null }
-                            ?: com.example.data.CameraPriorityMatcher.cleanDisplayTitle(bundle.title)
+                        val displayTitle = coverDisplay.title
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
@@ -908,9 +906,7 @@ private fun AlertBundleCard(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                val heroTitle = best?.let { com.example.data.CameraPriorityMatcher.formatEventLabel(it) }
-                                    ?.ifBlank { null }
-                                    ?: com.example.data.CameraPriorityMatcher.cleanDisplayTitle(bundle.title)
+                                val heroTitle = coverDisplay.title
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (isRinging) {
                                         Icon(

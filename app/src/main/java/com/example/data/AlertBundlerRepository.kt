@@ -284,8 +284,11 @@ class AlertBundlerRepository(
         } else {
             result.updatedEvents.firstOrNull { it.id == result.bestEventId }
         }
-        val winnerTitle = CameraPriorityMatcher.formatHeadlineForBest(winnerEvent)
-            .ifBlank { item.bundle.title }
+        val winnerTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = result.updatedEvents,
+            coverEvent = winnerEvent,
+            fallbackTitle = item.bundle.title
+        )
         bundleDao.upsertBundle(
             item.bundle.copy(
                 title = winnerTitle,
@@ -386,8 +389,16 @@ class AlertBundlerRepository(
         eventDao.updateEvents(sel.updatedEvents)
         val keepManual = updatedItem.bundle.isManualCover
         val resolvedBestId = if (keepManual) updatedItem.bundle.bestEventId else sel.bestEventId
+        val winnerEvent = sel.updatedEvents.firstOrNull { it.id == resolvedBestId }
+            ?: sel.updatedEvents.firstOrNull { it.id == sel.bestEventId }
+        val resolvedTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = sel.updatedEvents,
+            coverEvent = winnerEvent,
+            fallbackTitle = updatedItem.bundle.title
+        )
         bundleDao.upsertBundle(
             updatedItem.bundle.copy(
+                title = resolvedTitle,
                 bestEventId = resolvedBestId,
                 movementSummary = sel.movementSummary,
                 selectionRationale = if (keepManual) {
@@ -566,8 +577,11 @@ class AlertBundlerRepository(
         val resolvedBestId = if (keepManual) updatedItem.bundle.bestEventId else sel.bestEventId
         val winnerEvent = sel.updatedEvents.firstOrNull { it.id == resolvedBestId }
             ?: sel.updatedEvents.firstOrNull { it.id == sel.bestEventId }
-        val dynamicTitle = CameraPriorityMatcher.formatHeadlineForBest(winnerEvent)
-            .ifBlank { title.ifBlank { rule.appName } }
+        val dynamicTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = sel.updatedEvents,
+            coverEvent = winnerEvent,
+            fallbackTitle = title.ifBlank { rule.appName }
+        )
         val latestEventAt = updatedItem.events.maxOfOrNull { it.capturedAtMillis } ?: nowMillis
         val finalExtendAnchor = minOf(latestEventAt, nowMillis)
         bundleDao.upsertBundle(
@@ -619,8 +633,11 @@ class AlertBundlerRepository(
         val keepManual = item.bundle.isManualCover
         val resolvedBestId = if (keepManual) item.bundle.bestEventId else sel.bestEventId
         val winnerEvent = sel.updatedEvents.firstOrNull { it.id == resolvedBestId }
-        val dynamicTitle = CameraPriorityMatcher.formatHeadlineForBest(winnerEvent)
-            .ifBlank { item.bundle.title }
+        val dynamicTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = sel.updatedEvents,
+            coverEvent = winnerEvent,
+            fallbackTitle = item.bundle.title
+        )
         bundleDao.upsertBundle(
             item.bundle.copy(
                 title = dynamicTitle,
@@ -689,8 +706,11 @@ class AlertBundlerRepository(
             val keepManual = existingBundleWithEvents.bundle.isManualCover
             val resolvedBestId = if (keepManual) existingBundleWithEvents.bundle.bestEventId else sel.bestEventId
             val winnerEvent = sel.updatedEvents.firstOrNull { it.id == resolvedBestId }
-            val bundleTitle = CameraPriorityMatcher.formatHeadlineForBest(winnerEvent)
-                .ifBlank { existingBundleWithEvents.bundle.title }
+            val bundleTitle = CameraPriorityMatcher.resolveBundleTitle(
+                events = sel.updatedEvents,
+                coverEvent = winnerEvent,
+                fallbackTitle = existingBundleWithEvents.bundle.title
+            )
             val latestEventMillis = newEvents.maxOfOrNull { it.capturedAtMillis } ?: baseStart
             bundleDao.upsertBundle(
                 existingBundleWithEvents.bundle.copy(
@@ -724,7 +744,11 @@ class AlertBundlerRepository(
         }
         val sel = CameraPriorityMatcher.selectCover(rawEvents, priorities, rule.thumbnailPriority)
         val winnerEvent = sel.updatedEvents.firstOrNull { it.id == sel.bestEventId }
-        val bundleTitle = CameraPriorityMatcher.formatHeadlineForBest(winnerEvent).ifBlank { title }
+        val bundleTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = sel.updatedEvents,
+            coverEvent = winnerEvent,
+            fallbackTitle = title
+        )
         val latestEventMillis = rawEvents.maxOfOrNull { it.capturedAtMillis } ?: nowMillis
         val bundle = AlertBundleEntity(
             id = newId,
@@ -752,9 +776,17 @@ class AlertBundlerRepository(
     }
 
     suspend fun setManualCover(bundleId: String, eventId: String) {
-        val existing = bundleDao.getBundleWithEvents(bundleId)?.bundle ?: return
+        val existingItem = bundleDao.getBundleWithEvents(bundleId) ?: return
+        val existing = existingItem.bundle
+        val pickedEvent = existingItem.events.firstOrNull { it.id == eventId } ?: existingItem.bestEvent
+        val resolvedTitle = CameraPriorityMatcher.resolveBundleTitle(
+            events = existingItem.events,
+            coverEvent = pickedEvent,
+            fallbackTitle = existing.title
+        )
         bundleDao.upsertBundle(
             existing.copy(
+                title = resolvedTitle,
                 bestEventId = eventId,
                 isManualCover = true,
                 selectionRationale = "Manually pinned as cover thumbnail from the timeline.",

@@ -243,7 +243,7 @@ class RingingIconNotificationTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun `manual non-ringing cover hides ringing icon and borrowed note even when bundle title had Ringing`() = runBlocking {
+    fun `manual non-ringing cover keeps ringing title and finger icon across notifications`() = runBlocking {
         val parent = FrameLayout(context)
         val now = 1_760_000_000_000L
         val patioUri = createSolidJpeg("manual_patio", android.graphics.Color.GREEN)
@@ -274,7 +274,7 @@ class RingingIconNotificationTest {
                 ruleId = "rule_eufy",
                 appName = "Eufy Security",
                 packageName = "com.oceanwing.battery.cam",
-                title = "Ringing Doorbell",
+                title = "Patio",
                 movementSummary = "",
                 selectionRationale = "Manually pinned",
                 status = BundleStatus.READY,
@@ -292,12 +292,169 @@ class RingingIconNotificationTest {
         val collapsed = notif.contentView.apply(context, parent)
         val expanded = notif.bigContentView.apply(context, parent)
 
-        assertEquals("Patio", collapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
-        assertEquals(View.GONE, collapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
-        assertEquals("Motion detected", collapsed.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
+        assertEquals("Ringing Doorbell", collapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+        assertEquals(View.VISIBLE, collapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+        assertTrue(android.graphics.Color.green(centerPixelColor(collapsed.findViewById(R.id.notif_cover_thumb))) > 180)
 
-        assertEquals("Patio", expanded.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
-        assertEquals(View.GONE, expanded.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
-        assertEquals("Motion detected", expanded.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
+        assertEquals("Ringing Doorbell", expanded.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+        assertEquals(View.VISIBLE, expanded.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+        assertTrue(android.graphics.Color.green(centerPixelColor(expanded.findViewById(R.id.notif_cover_thumb))) > 180)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `doorbell ringing without picture shows ringing title icon and borrowed picture in collapsed full-collapsed expanded and grid`() = runBlocking {
+        val parent = FrameLayout(context)
+        val now = 1_760_000_000_000L
+        val yardUri = createSolidJpeg("all_layouts_yard", android.graphics.Color.BLUE)
+
+        val db = com.example.data.AlertFoldDatabase.getInstance(context)
+        db.appRuleDao().upsertRule(
+            com.example.data.AppRuleEntity(
+                id = "rule_collapsed_std",
+                appName = "Eufy Security",
+                packageName = "com.oceanwing.battery.cam",
+                showFullCollapsedImage = false
+            )
+        )
+        db.appRuleDao().upsertRule(
+            com.example.data.AppRuleEntity(
+                id = "rule_collapsed_full",
+                appName = "Eufy Security",
+                packageName = "com.oceanwing.battery.cam",
+                showFullCollapsedImage = true
+            )
+        )
+
+        try {
+            val baseEvents = listOf(
+                CameraEventEntity(
+                    id = "ev_yard",
+                    bundleId = "b_all",
+                    cameraZone = "Front Yard",
+                    caption = "Motion detected",
+                    imageRef = yardUri,
+                    capturedAtMillis = now,
+                    priorityRank = 2,
+                    matchLabel = "Front Yard"
+                ),
+                CameraEventEntity(
+                    id = "ev_ring",
+                    bundleId = "b_all",
+                    cameraZone = "Front Door",
+                    caption = "Someone is ringing",
+                    imageRef = "",
+                    capturedAtMillis = now + 1_000L,
+                    priorityRank = 1,
+                    matchLabel = "Ringing Front Door"
+                )
+            )
+
+            // Standard collapsed (showFullCollapsedImage = false) + expanded
+            val stdBundle = BundleWithEvents(
+                bundle = AlertBundleEntity(
+                    id = "b_all",
+                    ruleId = "rule_collapsed_std",
+                    appName = "Eufy Security",
+                    packageName = "com.oceanwing.battery.cam",
+                    title = "Front Yard",
+                    movementSummary = "",
+                    selectionRationale = "",
+                    status = BundleStatus.READY,
+                    startedAtMillis = now,
+                    updatedAtMillis = now + 1_000L,
+                    bestEventId = "ev_yard",
+                    notificationId = 8020
+                ),
+                events = baseEvents
+            )
+            assertTrue(publisher.publishBundleNotification(stdBundle))
+            val stdNotif = latestNotification()
+            val stdCollapsed = stdNotif.contentView.apply(context, parent)
+            val stdExpanded = stdNotif.bigContentView.apply(context, parent)
+            assertEquals("Ringing Front Door", stdCollapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+            assertEquals(View.VISIBLE, stdCollapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+            assertTrue(android.graphics.Color.blue(centerPixelColor(stdCollapsed.findViewById(R.id.notif_cover_thumb))) > 180)
+            assertEquals("Ringing Front Door", stdExpanded.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+            assertEquals(View.VISIBLE, stdExpanded.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+            assertTrue(android.graphics.Color.blue(centerPixelColor(stdExpanded.findViewById(R.id.notif_cover_thumb))) > 180)
+
+            // Full collapsed (showFullCollapsedImage = true) + grid (7 events)
+            val extras = (0 until 5).map { idx ->
+                CameraEventEntity(
+                    id = "ev_x_$idx",
+                    bundleId = "b_all",
+                    cameraZone = "Side $idx",
+                    caption = "Motion",
+                    imageRef = "",
+                    capturedAtMillis = now + 2_000L + idx * 1_000L,
+                    priorityRank = 0
+                )
+            }
+            val fullGridBundle = BundleWithEvents(
+                bundle = stdBundle.bundle.copy(ruleId = "rule_collapsed_full", notificationId = 8021),
+                events = baseEvents + extras
+            )
+            assertTrue(publisher.publishBundleNotification(fullGridBundle, compactGridLargeBundles = true))
+            val fullNotif = latestNotification()
+            val fullCollapsed = fullNotif.contentView.apply(context, parent)
+            val gridExpanded = fullNotif.bigContentView.apply(context, parent)
+            assertEquals("Ringing Front Door", fullCollapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+            assertEquals(View.VISIBLE, fullCollapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+            assertTrue(android.graphics.Color.blue(centerPixelColor(fullCollapsed.findViewById(R.id.notif_cover_thumb))) > 180)
+            assertEquals("Ringing Front Door", gridExpanded.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+            assertEquals(View.VISIBLE, gridExpanded.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+            assertTrue(android.graphics.Color.blue(centerPixelColor(gridExpanded.findViewById(R.id.notif_cover_thumb))) > 180)
+        } finally {
+            db.appRuleDao().deleteRule("rule_collapsed_std")
+            db.appRuleDao().deleteRule("rule_collapsed_full")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `no pictures at all still shows ringing title and icon with placeholder and no ringing hides icon`() = runBlocking {
+        val parent = FrameLayout(context)
+        val now = 1_760_000_000_000L
+
+        val ringingNoPics = BundleWithEvents(
+            bundle = AlertBundleEntity(
+                id = "b_nopics",
+                ruleId = "rule_eufy",
+                appName = "Eufy Security",
+                packageName = "com.oceanwing.battery.cam",
+                title = "Doorbell",
+                movementSummary = "",
+                selectionRationale = "",
+                status = BundleStatus.READY,
+                startedAtMillis = now,
+                updatedAtMillis = now + 1_000L,
+                bestEventId = "ev_0",
+                notificationId = 8030
+            ),
+            events = listOf(
+                CameraEventEntity("ev_0", "b_nopics", "Doorbell", "Someone is ringing", "", now, priorityRank = 1),
+                CameraEventEntity("ev_1", "b_nopics", "Walkway", "Motion", "", now + 1_000L, priorityRank = 2)
+            )
+        )
+        assertTrue(publisher.publishBundleNotification(ringingNoPics))
+        val noPicsNotif = latestNotification()
+        val noPicsCollapsed = noPicsNotif.contentView.apply(context, parent)
+        assertEquals("Ringing Doorbell", noPicsCollapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+        assertEquals(View.VISIBLE, noPicsCollapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
+        assertEquals("Someone is ringing", noPicsCollapsed.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
+
+        val noRingingBundle = ringingNoPics.copy(
+            bundle = ringingNoPics.bundle.copy(title = "Ringing Doorbell", notificationId = 8031),
+            events = listOf(
+                CameraEventEntity("ev_0", "b_nopics", "Walkway", "Motion detected", "", now, priorityRank = 1, matchLabel = "Walkway"),
+                CameraEventEntity("ev_1", "b_nopics", "Patio", "Motion", "", now + 1_000L, priorityRank = 2, matchLabel = "Patio")
+            )
+        )
+        assertTrue(publisher.publishBundleNotification(noRingingBundle))
+        val normalNotif = latestNotification()
+        val normalCollapsed = normalNotif.contentView.apply(context, parent)
+        assertEquals("Walkway", normalCollapsed.findViewById<android.widget.TextView>(R.id.notif_title).text.toString())
+        assertEquals(View.GONE, normalCollapsed.findViewById<ImageView>(R.id.notif_ringing_icon).visibility)
     }
 }

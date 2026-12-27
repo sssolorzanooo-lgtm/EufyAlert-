@@ -106,7 +106,7 @@ class RingingCoverBorrowingTest {
     }
 
     @Test
-    fun `manual cover pick wins even when a ringing alert arrives later`() = runBlocking {
+    fun `manual cover pick keeps pinned image while ringing title and status stay active on live update and finalize`() = runBlocking {
         repository.ensureSeeded()
         val rule = repository.getRule("rule_eufy")!!
         val now = System.currentTimeMillis() - 2_000L
@@ -132,12 +132,55 @@ class RingingCoverBorrowingTest {
             postedAtMillis = now + 1_000L
         )
 
-        val loaded = repository.getBundleWithEvents(first.bundle.bundle.id)!!
-        assertTrue(loaded.bundle.isManualCover)
-        assertEquals(first.eventId, loaded.bundle.bestEventId)
-        assertEquals("Patio", loaded.bundle.title)
-        assertEquals("file:///thumbs/patio.jpg", loaded.resolveCoverDisplay().imageRef)
-        assertEquals(null, loaded.resolveCoverDisplay().borrowedFromDevice)
+        val afterLiveUpdate = repository.getBundleWithEvents(first.bundle.bundle.id)!!
+        assertTrue(afterLiveUpdate.bundle.isManualCover)
+        assertEquals(first.eventId, afterLiveUpdate.bundle.bestEventId)
+        assertEquals("Ringing Doorbell", afterLiveUpdate.bundle.title)
+        assertTrue(afterLiveUpdate.resolveCoverDisplay().isRinging)
+        assertEquals("Ringing Doorbell", afterLiveUpdate.resolveCoverDisplay().title)
+        assertEquals("file:///thumbs/patio.jpg", afterLiveUpdate.resolveCoverDisplay().imageRef)
+
+        val afterFinalize = repository.finalizeBundle(first.bundle.bundle.id)!!
+        assertTrue(afterFinalize.bundle.isManualCover)
+        assertEquals(first.eventId, afterFinalize.bundle.bestEventId)
+        assertEquals("Ringing Doorbell", afterFinalize.bundle.title)
+        assertTrue(afterFinalize.resolveCoverDisplay().isRinging)
+        assertEquals("Ringing Doorbell", afterFinalize.resolveCoverDisplay().title)
+        assertEquals("file:///thumbs/patio.jpg", afterFinalize.resolveCoverDisplay().imageRef)
+    }
+
+    @Test
+    fun `multiple ringing events prefer doorbell for title even when another ringing camera has a picture`() {
+        val now = 1_760_000_000_000L
+        val patioRinging = CameraEventEntity(
+            id = "ev_patio_ring",
+            bundleId = "b_multi_ring",
+            cameraZone = "Patio",
+            caption = "Someone is ringing",
+            imageRef = "file:///thumbs/patio.jpg",
+            capturedAtMillis = now + 1_000L,
+            priorityRank = 5,
+            matchLabel = "Patio"
+        )
+        val doorbellRinging = CameraEventEntity(
+            id = "ev_doorbell_ring",
+            bundleId = "b_multi_ring",
+            cameraZone = "Doorbell",
+            caption = "Someone is ringing",
+            imageRef = "",
+            capturedAtMillis = now,
+            priorityRank = 2,
+            matchLabel = "Doorbell"
+        )
+        val display = com.example.data.CameraPriorityMatcher.resolveBundleDisplay(
+            events = listOf(doorbellRinging, patioRinging),
+            coverEvent = doorbellRinging,
+            fallbackTitle = "Patio"
+        )
+        assertTrue(display.isRinging)
+        assertEquals("Ringing Doorbell", display.title)
+        assertEquals("file:///thumbs/patio.jpg", display.imageRef)
+        assertEquals("Patio", display.borrowedFromDevice)
     }
 
     @Test

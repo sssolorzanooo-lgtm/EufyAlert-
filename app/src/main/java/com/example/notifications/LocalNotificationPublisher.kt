@@ -294,13 +294,8 @@ class LocalNotificationPublisher(private val context: Context) {
             EventActionVault.getPendingIntent(it.id, it.sourceKey)
         } ?: fallbackBundlePendingIntent
 
-        val summaryTitle = CameraPriorityMatcher.formatHeadlineForBest(best)
-            .ifBlank { CameraPriorityMatcher.cleanDisplayTitle(bundle.title) }
-        val isRinging = if (best != null) {
-            CameraPriorityMatcher.isRingingEvent(best)
-        } else {
-            bundle.title.contains("ringing", ignoreCase = true)
-        }
+        val summaryTitle = coverDisplay.title
+        val isRinging = coverDisplay.isRinging
         val baseSubtitle = CameraPriorityMatcher.stripAnkerEufy(best?.caption.orEmpty())
         val collapsedSubtitle = CameraPriorityMatcher.formatCoverSubtitle(
             event = best,

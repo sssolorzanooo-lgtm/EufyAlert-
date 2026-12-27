@@ -130,37 +130,16 @@ data class BundleWithEvents(
             ?: sortedEvents.lastOrNull()
 
     /**
-     * Resolves the cover thumbnail to display without writing anything into the cover event's
-     * imageRef. When the winning cover is a ringing alert with no thumbnail, borrows the image
-     * from the highest-ranked other device in device order that has one; if none of the listed
-     * devices has one, uses the latest available picture; if none exists, leaves it blank.
+     * Resolves the cover thumbnail, ringing state, and headline title for display without writing
+     * anything into any event's imageRef. Uses [CameraPriorityMatcher.resolveBundleDisplay] as the
+     * single source of truth shared with notifications, saved bundle titles, and the in-app list.
      */
-    fun resolveCoverDisplay(): CoverDisplay {
-        val cover = bestEvent ?: return CoverDisplay(coverEvent = null, imageRef = "")
-        if (cover.imageRef.isNotBlank()) {
-            return CoverDisplay(coverEvent = cover, imageRef = cover.imageRef)
-        }
-        if (!CameraPriorityMatcher.isRingingEvent(cover)) {
-            return CoverDisplay(coverEvent = cover, imageRef = "")
-        }
-        val otherWithImage = sortedEvents.filter { it.id != cover.id && it.imageRef.isNotBlank() }
-        val donor = otherWithImage
-            .filter { it.priorityRank > 0 }
-            .sortedWith(compareBy<CameraEventEntity> { it.priorityRank }.thenByDescending { it.capturedAtMillis })
-            .firstOrNull()
-            ?: otherWithImage.lastOrNull()
-        if (donor == null) {
-            return CoverDisplay(coverEvent = cover, imageRef = "")
-        }
-        val donorLabel = CameraPriorityMatcher.formatEventLabel(donor)
-            .ifBlank { CameraPriorityMatcher.cleanDisplayTitle(donor.cameraZone) }
-            .takeIf { it.isNotBlank() }
-        return CoverDisplay(
-            coverEvent = cover,
-            imageRef = donor.imageRef,
-            borrowedFromDevice = donorLabel
+    fun resolveCoverDisplay(): CoverDisplay =
+        CameraPriorityMatcher.resolveBundleDisplay(
+            events = sortedEvents,
+            coverEvent = bestEvent,
+            fallbackTitle = bundle.title
         )
-    }
 
     val spanSeconds: Int
         get() {
@@ -241,6 +220,9 @@ data class EventWave(
 
 data class CoverDisplay(
     val coverEvent: CameraEventEntity?,
+    val ringingEvent: CameraEventEntity?,
+    val isRinging: Boolean,
+    val title: String,
     val imageRef: String,
     val borrowedFromDevice: String? = null
 ) {
@@ -367,6 +349,119 @@ object CameraPriorityMatcher {
         return formatEventLabel(event)
     }
 
+    /**
+     * Picks the primary ringing event when any event in [events] is ringing.
+     * Prefers an explicit Doorbell match, then an event that already has a thumbnail,
+     * then highest device priority rank, then most recent timestamp.
+     */
+    fun findPrimaryRingingEvent(events: List<CameraEventEntity>): CameraEventEntity? {
+        val ringingCandidates = events.filter(::isRingingEvent)
+        if (ringingCandidates.isEmpty()) return null
+        return ringingCandidates
+            .sortedWith(
+                compareByDescending<CameraEventEntity> { ev ->
+                    val text = normalizeText("${ev.cameraZone} ${ev.caption} ${ev.searchText} ${ev.matchLabel}")
+                    text.contains("doorbell")
+                }
+                    .thenByDescending { it.imageRef.isNotBlank() }
+                    .thenBy { if (it.priorityRank > 0) it.priorityRank else Int.MAX_VALUE }
+                    .thenByDescending { it.capturedAtMillis }
+            )
+            .first()
+    }
+
+    /**
+     * Single source of truth for a bundle's ringing state, displayed title, cover thumbnail,
+     * and optional borrowed-picture attribution across saved bundle titles, notifications
+     * (collapsed, full collapsed, expanded, grid), and the in-app bundle list.
+     *
+     * Rules:
+     * 1. If ANY event in [events] is ringing, [CoverDisplay.isRinging] is true and
+     *    [CoverDisplay.title] uses the primary ringing device's label (preferring doorbell),
+     *    even if a different event (or manual cover pick) supplies the picture.
+     * 2. Thumbnail uses [coverEvent]'s own picture when present; otherwise, when ringing,
+     *    borrows from the highest-ranked other device in device priority order with a picture,
+     *    falling back to the latest available picture, then blank (placeholder).
+     */
+    fun resolveBundleDisplay(
+        events: List<CameraEventEntity>,
+        coverEvent: CameraEventEntity?,
+        fallbackTitle: String = ""
+    ): CoverDisplay {
+        val primaryRinging = findPrimaryRingingEvent(events)
+        val isRinging = if (events.isNotEmpty()) {
+            primaryRinging != null
+        } else {
+            fallbackTitle.contains("ringing", ignoreCase = true)
+        }
+        val title = when {
+            primaryRinging != null -> formatEventLabel(primaryRinging)
+            else -> formatHeadlineForBest(coverEvent)
+        }.ifBlank { cleanDisplayTitle(fallbackTitle) }
+
+        if (coverEvent == null) {
+            return CoverDisplay(
+                coverEvent = null,
+                ringingEvent = primaryRinging,
+                isRinging = isRinging,
+                title = title,
+                imageRef = ""
+            )
+        }
+        if (coverEvent.imageRef.isNotBlank()) {
+            return CoverDisplay(
+                coverEvent = coverEvent,
+                ringingEvent = primaryRinging,
+                isRinging = isRinging,
+                title = title,
+                imageRef = coverEvent.imageRef
+            )
+        }
+        if (!isRinging) {
+            return CoverDisplay(
+                coverEvent = coverEvent,
+                ringingEvent = null,
+                isRinging = false,
+                title = title,
+                imageRef = ""
+            )
+        }
+        val otherWithImage = events
+            .sortedBy { it.capturedAtMillis }
+            .filter { it.id != coverEvent.id && it.imageRef.isNotBlank() }
+        val donor = otherWithImage
+            .filter { it.priorityRank > 0 }
+            .sortedWith(compareBy<CameraEventEntity> { it.priorityRank }.thenByDescending { it.capturedAtMillis })
+            .firstOrNull()
+            ?: otherWithImage.lastOrNull()
+        if (donor == null) {
+            return CoverDisplay(
+                coverEvent = coverEvent,
+                ringingEvent = primaryRinging,
+                isRinging = true,
+                title = title,
+                imageRef = ""
+            )
+        }
+        val donorLabel = (extractMatchedTitle(donor.matchLabel)
+            ?: cleanDisplayTitle(donor.cameraZone))
+            .takeIf { it.isNotBlank() }
+        return CoverDisplay(
+            coverEvent = coverEvent,
+            ringingEvent = primaryRinging,
+            isRinging = true,
+            title = title,
+            imageRef = donor.imageRef,
+            borrowedFromDevice = donorLabel
+        )
+    }
+
+    fun resolveBundleTitle(
+        events: List<CameraEventEntity>,
+        coverEvent: CameraEventEntity?,
+        fallbackTitle: String = ""
+    ): String = resolveBundleDisplay(events, coverEvent, fallbackTitle).title
+
     fun formatCoverSubtitle(event: CameraEventEntity?, borrowedFromDevice: String? = null): String {
         val base = stripAnkerEufy(event?.caption.orEmpty())
         val borrowedNote = borrowedFromDevice?.trim()?.takeIf { it.isNotEmpty() }
@@ -461,21 +556,10 @@ object CameraPriorityMatcher {
         val anyEventHasThumbnail = rankedEvents.any(hasThumbnail)
 
         // Automatic override: if any notification contains the word "Ringing", promote it to #1
-        // (preferring one that already has a thumbnail and an explicit Doorbell match), even when
+        // (preferring an explicit Doorbell match, then one that already has a thumbnail), even when
         // it has no thumbnail. Borrowed cover images are resolved for display only.
-        val ringingCandidates = rankedEvents.filter(::isRingingEvent)
-        if (ringingCandidates.isNotEmpty()) {
-            val ringingWinner = ringingCandidates
-                .sortedWith(
-                    compareByDescending(hasThumbnail)
-                        .thenByDescending { ev ->
-                            val text = normalizeText("${ev.cameraZone} ${ev.caption} ${ev.searchText} ${displayName(ev)}")
-                            text.contains("doorbell")
-                        }
-                        .thenBy { if (it.priorityRank > 0) it.priorityRank else Int.MAX_VALUE }
-                        .thenByDescending { it.capturedAtMillis }
-                )
-                .first()
+        val ringingWinner = findPrimaryRingingEvent(rankedEvents)
+        if (ringingWinner != null) {
             val matchedForWinner = matchedTitlesByEventId[ringingWinner.id]
             val ringLabel = matchedForWinner?.takeIf { it.isNotBlank() }
                 ?: cleanDisplayTitle(ringingWinner.cameraZone)
@@ -536,11 +620,7 @@ object CameraPriorityMatcher {
                 .filter { it.priorityRank < winner.priorityRank && !hasThumbnail(it) }
                 .map(::displayName)
                 .distinct()
-            val skippedRingingNoThumb = ringingCandidates
-                .filterNot(hasThumbnail)
-                .map(::displayName)
-                .distinct()
-            val allSkipped = (skippedRingingNoThumb + skippedNoThumb).distinct()
+            val allSkipped = skippedNoThumb
             val others = rankedEvents
                 .map(::displayName)
                 .distinct()
