@@ -62,11 +62,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.R
 import com.example.data.DeviceBackupManager
 import com.example.data.UserPreferences
-import com.example.ui.components.AppUpdatesSettingsCard
 import com.example.ui.components.BundleTriggerWordsCard
 import com.example.ui.components.RingerIconPickerCard
 import com.example.ui.components.formatWindowDuration
@@ -79,8 +77,6 @@ import com.example.ui.theme.InfoSkyContainer
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SteelBorder
-import com.example.updates.AppReleaseInfo
-import com.example.updates.AppUpdateStatus
 
 private val DEFAULT_WINDOW_PRESETS = listOf(15, 30, 45, 60, 120, 300)
 private val SETTLE_DELAY_PRESETS = listOf(2, 3, 5, 8, 10, 12, 14)
@@ -956,31 +952,12 @@ internal fun StorageSectionContent(
 @Composable
 internal fun AboutSectionContent(
     preferences: UserPreferences,
-    updateStatus: AppUpdateStatus,
-    onCheckForUpdates: () -> Unit,
-    onDownloadUpdate: (AppReleaseInfo) -> Unit,
-    onOpenInstallPermissionSettings: () -> Unit,
-    onInstallDownloadedUpdate: () -> Unit,
     onToggleDiagnosticLogging: (Boolean) -> Unit,
     onViewDiagnostics: () -> Unit,
     onCopyDiagnostics: () -> Unit,
     onClearDiagnostics: () -> Unit,
     onOpenDisclaimer: () -> Unit
 ) {
-    // App updates sits directly at the top of About so scrolling to About lands cleanly on it
-    AppUpdatesSettingsCard(
-        versionName = BuildConfig.VERSION_NAME,
-        versionCode = BuildConfig.VERSION_CODE,
-        updateStatus = updateStatus,
-        onCheckForUpdates = onCheckForUpdates,
-        onDownloadUpdate = onDownloadUpdate,
-        onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
-        onInstallDownloadedUpdate = onInstallDownloadedUpdate,
-        embedded = true
-    )
-
-    SettingsRowDivider()
-
     // Diagnostics
     Column(
         modifier = Modifier

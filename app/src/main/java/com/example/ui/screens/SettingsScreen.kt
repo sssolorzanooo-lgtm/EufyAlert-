@@ -56,6 +56,7 @@ import com.example.data.DiagnosticLogger
 import com.example.data.RingerIconOption
 import com.example.data.UserPreferences
 import com.example.notifications.NotificationAccessHelper
+import com.example.ui.components.AppUpdatesSettingsCard
 import com.example.ui.components.RestrictedSettingsGuideDialog
 import com.example.ui.components.formatWindowDuration
 import com.example.ui.theme.AmberContainer
@@ -140,11 +141,8 @@ fun SettingsScreen(
 
     LaunchedEffect(scrollToUpdatesToken) {
         if (scrollToUpdatesToken > 0) {
-            if (expandedSections == null && SettingsSection.ABOUT !in localExpandedSections) {
-                localExpandedSections = localExpandedSections + SettingsSection.ABOUT
-            }
-            val aboutIndex = 1 + SettingsSection.entries.indexOf(SettingsSection.ABOUT)
-            listState.animateScrollToItem(aboutIndex)
+            val updatesIndex = 1 + SettingsSection.entries.size
+            listState.animateScrollToItem(updatesIndex)
         }
     }
 
@@ -309,16 +307,8 @@ fun SettingsScreen(
     }
     val storageSummary = "$autoDeleteLabel · $dismissedCount dismissed"
     val logsLabel = if (preferences.diagnosticLoggingEnabled) "Logs on" else "Logs off"
-    val aboutSummary = when (updateStatus) {
-        is AppUpdateStatus.UpdateAvailable -> "Build ${updateStatus.release.buildNumber} available · $logsLabel"
-        is AppUpdateStatus.Downloading -> "Downloading update…"
-        else -> "v${BuildConfig.VERSION_NAME} (b${BuildConfig.VERSION_CODE}) · $logsLabel"
-    }
-    val aboutSummaryColor = if (updateStatus is AppUpdateStatus.UpdateAvailable) {
-        SignalAmber
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val aboutSummary = "v${BuildConfig.VERSION_NAME} (b${BuildConfig.VERSION_CODE}) · $logsLabel"
+    val aboutSummaryColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     LazyColumn(
         state = listState,
@@ -452,21 +442,12 @@ fun SettingsScreen(
                 icon = Icons.Rounded.Info,
                 iconTint = ClearEmerald,
                 iconContainerColor = EmeraldContainer,
-                borderColor = if (updateStatus is AppUpdateStatus.UpdateAvailable) {
-                    SignalAmber.copy(alpha = 0.45f)
-                } else {
-                    SteelBorder
-                },
+                borderColor = SteelBorder,
                 expanded = SettingsSection.ABOUT in activeExpandedSections,
                 onToggle = { toggleSection(SettingsSection.ABOUT) }
             ) {
                 AboutSectionContent(
                     preferences = preferences,
-                    updateStatus = updateStatus,
-                    onCheckForUpdates = onCheckForUpdates,
-                    onDownloadUpdate = onDownloadUpdate,
-                    onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
-                    onInstallDownloadedUpdate = onInstallDownloadedUpdate,
                     onToggleDiagnosticLogging = onToggleDiagnosticLogging,
                     onViewDiagnostics = {
                         diagnosticsLogText = DiagnosticLogger.readLogText(context)
@@ -480,6 +461,19 @@ fun SettingsScreen(
                     onOpenDisclaimer = { showDisclaimerDialog = true }
                 )
             }
+        }
+
+        // Always-visible App updates section below About
+        item(key = "app_updates_section") {
+            AppUpdatesSettingsCard(
+                versionName = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                updateStatus = updateStatus,
+                onCheckForUpdates = onCheckForUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                onInstallDownloadedUpdate = onInstallDownloadedUpdate
+            )
         }
 
         item(key = "settings_bottom_spacer") {

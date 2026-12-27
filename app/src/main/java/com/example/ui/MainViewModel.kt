@@ -398,7 +398,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (openSettingsTab) {
             val previous = _currentTab.value
             _currentTab.value = AppTab.SETTINGS
-            _expandedSettingsSections.value = _expandedSettingsSections.value + SettingsSection.ABOUT
             _scrollToUpdatesToken.value = _scrollToUpdatesToken.value + 1
             if (previous == AppTab.BUNDLES) {
                 collapseAllBundles()

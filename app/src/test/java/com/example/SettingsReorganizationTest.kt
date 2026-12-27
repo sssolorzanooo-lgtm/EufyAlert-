@@ -114,14 +114,18 @@ class SettingsReorganizationTest {
             .fetchSemanticsNode().boundsInRoot.top
         val aboutTop = composeTestRule.onNodeWithTag("settings_section_header_about")
             .fetchSemanticsNode().boundsInRoot.top
+        val updatesTop = composeTestRule.onNodeWithTag("settings_app_updates_card")
+            .fetchSemanticsNode().boundsInRoot.top
 
         assertTrue(statusTop < bundlingTop)
         assertTrue(bundlingTop < appearanceTop)
         assertTrue(appearanceTop < storageTop)
         assertTrue(storageTop < aboutTop)
+        assertTrue(aboutTop < updatesTop)
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = "w411dp-h1000dp-xxhdpi")
     fun `all sections start collapsed and Status shows All set when healthy`() {
         renderSettings(
             hasNotificationPermission = true,
@@ -133,12 +137,15 @@ class SettingsReorganizationTest {
             .assertIsDisplayed()
             .assertTextContains("All set", substring = false)
 
-        // Child rows from every section must not be mounted initially
+        // Child rows from every collapsible section must not be mounted initially
         composeTestRule.onNodeWithTag("settings_autonotify_switch").assertDoesNotExist()
         composeTestRule.onNodeWithTag("continue_window_slider").assertDoesNotExist()
         composeTestRule.onNodeWithTag("settings_compact_grid_switch").assertDoesNotExist()
         composeTestRule.onNodeWithTag("settings_save_thumbnail_card").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("settings_app_updates_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_diagnostics_card").assertDoesNotExist()
+
+        // App updates is always visible below About (not hidden in a collapsible menu)
+        composeTestRule.onNodeWithTag("settings_app_updates_card").assertIsDisplayed()
     }
 
     @Test
@@ -174,7 +181,8 @@ class SettingsReorganizationTest {
 
         composeTestRule.onNodeWithTag("open_notification_access_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("continue_window_slider").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("settings_app_updates_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_diagnostics_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_app_updates_card").assertIsDisplayed()
     }
 
     @Test
@@ -215,7 +223,10 @@ class SettingsReorganizationTest {
         composeTestRule.onNodeWithTag("settings_section_summary_storage", useUnmergedTree = true)
             .assertTextContains("Never delete · 3 dismissed", substring = false)
         composeTestRule.onNodeWithTag("settings_section_summary_about", useUnmergedTree = true)
-            .assertTextContains("Build 42 available · Logs on", substring = false)
+            .assertTextContains(
+                "v${BuildConfig.VERSION_NAME} (b${BuildConfig.VERSION_CODE}) · Logs on",
+                substring = false
+            )
     }
 
     @Test
@@ -255,17 +266,17 @@ class SettingsReorganizationTest {
         composeTestRule.onNodeWithTag("settings_restore_devices_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_section_header_storage").performClick()
 
-        // About: app updates, diagnostics, disclaimer
+        // About: diagnostics and disclaimer (Updates stays visible outside About)
         composeTestRule.onNodeWithTag("settings_section_header_about").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_app_updates_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_diagnostics_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_disclaimer_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_app_updates_card").assertIsDisplayed()
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "w411dp-h640dp-xxhdpi")
-    fun `scrollToUpdatesToken expands About and scrolls App updates into view`() {
+    fun `scrollToUpdatesToken scrolls App updates into view without expanding About`() {
         renderSettings(
             hasNotificationPermission = true,
             hasNotificationAccess = true,
@@ -275,6 +286,7 @@ class SettingsReorganizationTest {
 
         composeTestRule.onNodeWithTag("settings_app_updates_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("check_for_updates_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_diagnostics_card").assertDoesNotExist()
     }
 
     @Test
@@ -324,9 +336,9 @@ class SettingsReorganizationTest {
 
             awaitState {
                 it.currentTab == AppTab.SETTINGS &&
-                    SettingsSection.ABOUT in it.expandedSettingsSections &&
                     it.scrollToUpdatesToken > previousToken
             }
+            assertFalse(SettingsSection.ABOUT in latestState.expandedSettingsSections)
             assertTrue(SettingsSection.BUNDLING in latestState.expandedSettingsSections)
             assertTrue(SettingsSection.STORAGE in latestState.expandedSettingsSections)
         } finally {
