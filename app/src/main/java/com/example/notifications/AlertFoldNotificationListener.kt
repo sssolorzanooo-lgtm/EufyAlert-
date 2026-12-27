@@ -15,6 +15,7 @@ import com.example.data.AlertBundlerRepository
 import com.example.data.AlertFoldDatabase
 import com.example.data.AlertUpdateMatcher
 import com.example.data.AppRuleEntity
+import com.example.data.BundleReasons
 import com.example.data.BundleStatus
 import com.example.data.CameraEventEntity
 import com.example.data.ImageUtils
@@ -576,20 +577,31 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         val statusBarNotif = sbn ?: return
         val key = statusBarNotif.key
 
-        // If the user swiped away (or cleared all) our own summary notification during either
-        // the initial collection window or the follow-up window, close both windows so later
-        // alerts start fresh and never resurrect the dismissed card.
+        // If the user swiped away (or cleared all) our own summary notification, persist the
+        // swiped state WITHOUT closing the bundle or its windows. A genuinely new alert within
+        // the window will join and repost loudly; finalize/restart/rerank/thumbnail updates will not.
         if (statusBarNotif.packageName == applicationContext.packageName) {
             val isUserDismiss = reason == REASON_CANCEL || reason == REASON_CANCEL_ALL
             if (isUserDismiss) {
                 val notifId = statusBarNotif.id
+                val swipeReason = if (reason == REASON_CANCEL_ALL) {
+                    BundleReasons.CLEARED_ALL
+                } else {
+                    BundleReasons.SWIPED_AWAY
+                }
+                val removedAtMillis = System.currentTimeMillis()
                 serviceScope.launch {
-                    val closedIds = repository.closeExtendWindowForNotificationId(notifId)
-                    closedIds.forEach { id ->
-                        windowFinalizeJobs.remove(id)?.cancel()
+                    val swipedIds = bundleMutex.withLock {
+                        repository.markBundleSwipedByNotificationId(
+                            notificationId = notifId,
+                            reason = swipeReason,
+                            reasonAtMillis = removedAtMillis
+                        )
+                    }
+                    swipedIds.forEach { id ->
                         postedBundleIds.remove(id)
                     }
-                    Log.i(TAG, "User dismissed summary notifId=$notifId (reason=$reason); closed bundles=$closedIds.")
+                    Log.i(TAG, "User dismissed summary notifId=$notifId (reason=$reason, label=$swipeReason); kept windows open for bundles=$swipedIds.")
                 }
             }
             return
@@ -666,15 +678,19 @@ class AlertFoldNotificationListener : NotificationListenerService() {
 
         Log.i(
             TAG,
-            "Captured alert eventId=${captureResult.eventId} isUpdate=${captureResult.isUpdate} extended=${captureResult.wasExtended} key=$sourceKey bundle=${updatedBundle.bundle.id} count=${updatedBundle.events.size} windowEnds=${updatedBundle.bundle.windowEndsAtMillis} extendUntil=${updatedBundle.bundle.extendUntilMillis}"
+            "Captured alert eventId=${captureResult.eventId} isUpdate=${captureResult.isUpdate} extended=${captureResult.wasExtended} swiped=${captureResult.isSwiped} unswiped=${captureResult.unswipedByNewAlert} key=$sourceKey bundle=${updatedBundle.bundle.id} count=${updatedBundle.events.size} windowEnds=${updatedBundle.bundle.windowEndsAtMillis} extendUntil=${updatedBundle.bundle.extendUntilMillis}"
         )
 
         // Publish/update the summarized notification IMMEDIATELY once minEventsToBundle (default 2+)
         // alerts have settled in this bundle, and only dismiss original notifications AFTER the
         // summary notification is confirmed posted to the drawer.
+        // A genuinely new alert joining a swiped bundle reposts with pop-up and sound; other
+        // follow-up updates remain silent (and swiped bundles suppress updates/thumbnail backfills).
+        val shouldRepostLoud = captureResult.unswipedByNewAlert
         maybePublishAndDismiss(
             bundleId = updatedBundle.bundle.id,
-            forceSilentUpdate = captureResult.wasExtended
+            forceSilentUpdate = captureResult.wasExtended && !shouldRepostLoud,
+            forceLoudAlert = shouldRepostLoud
         )
 
         // Only schedule initial window finalization while the bundle is still COLLECTING.
@@ -700,8 +716,10 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         }
         val openBundles = runCatching { repository.getCollectingBundlesSnapshot() }.getOrDefault(emptyList())
         openBundles.forEach { item ->
-            // If an open bundle already reached the threshold while the service restarted, post it now.
-            maybePublishAndDismiss(item.bundle.id)
+            // If an open non-swiped bundle already reached the threshold while the service restarted, post it now.
+            if (!item.bundle.isSwiped) {
+                maybePublishAndDismiss(item.bundle.id)
+            }
             ensureWindowFinalizerScheduled(
                 bundleId = item.bundle.id,
                 sourcePkg = item.bundle.packageName,
@@ -756,11 +774,17 @@ class AlertFoldNotificationListener : NotificationListenerService() {
 
     private suspend fun maybePublishAndDismiss(
         bundleId: String,
-        forceSilentUpdate: Boolean = false
+        forceSilentUpdate: Boolean = false,
+        forceLoudAlert: Boolean = false
     ) {
         val current = bundleMutex.withLock {
             repository.getBundleWithEvents(bundleId)
         } ?: return
+        if (current.bundle.status == BundleStatus.DISMISSED) return
+        if (current.bundle.isSwiped && !forceLoudAlert) {
+            Log.i(TAG, "Bundle $bundleId is swiped away; suppressing repost.")
+            return
+        }
         val rule = repository.getRule(current.bundle.ruleId)
         val prefs = prefsRepository.preferences.first()
         val minNeeded = rule?.minEventsToBundle?.coerceAtLeast(1) ?: 2
@@ -778,7 +802,12 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             return
         }
 
-        val isUpdate = !postedBundleIds.add(bundleId) || forceSilentUpdate
+        val isUpdate = if (forceLoudAlert) {
+            postedBundleIds.add(bundleId)
+            false
+        } else {
+            !postedBundleIds.add(bundleId) || forceSilentUpdate
+        }
         val posted = notificationPublisher.publishBundleNotification(
             item = current,
             silentUpdate = isUpdate,
@@ -815,7 +844,9 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             )
         } ?: return
 
-        maybePublishAndDismiss(finalized.bundle.id)
+        if (!finalized.bundle.isSwiped) {
+            maybePublishAndDismiss(finalized.bundle.id)
+        }
         postedBundleIds.remove(bundleId)
     }
 

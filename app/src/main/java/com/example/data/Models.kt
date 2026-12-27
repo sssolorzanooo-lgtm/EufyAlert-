@@ -57,6 +57,13 @@ data class AppRuleEntity(
     val showFullCollapsedImage: Boolean = true
 )
 
+object BundleReasons {
+    const val SWIPED_AWAY = "Swiped away"
+    const val CLEARED_ALL = "Cleared with Clear all"
+    const val FOLLOW_UP_WINDOW_ENDED = "Follow-up window ended"
+    const val DISMISSED_IN_APP = "Dismissed in app"
+}
+
 @Entity(
     tableName = "alert_bundles",
     indices = [Index("ruleId"), Index("status"), Index("updatedAtMillis")]
@@ -81,8 +88,26 @@ data class AlertBundleEntity(
     val isExpanded: Boolean = false,
     val isShadeExpanded: Boolean = false,
     val notificationId: Int = 0,
-    val extendUntilMillis: Long = 0L
-)
+    val extendUntilMillis: Long = 0L,
+    val isSwiped: Boolean = false,
+    val statusReason: String = "",
+    val statusReasonAtMillis: Long = 0L
+) {
+    /**
+     * Resolves the display reason and timestamp for the Bundles tab.
+     * Persisted swipe/clear/dismiss reasons take priority; otherwise a READY bundle whose
+     * follow-up window has elapsed displays "Follow-up window ended" at extendUntilMillis.
+     */
+    fun resolveStatusReason(nowMillis: Long): Pair<String, Long>? {
+        if (statusReason.isNotBlank()) {
+            return statusReason to (statusReasonAtMillis.takeIf { it > 0L } ?: updatedAtMillis)
+        }
+        if (status == BundleStatus.READY && extendUntilMillis > 0L && nowMillis >= extendUntilMillis) {
+            return BundleReasons.FOLLOW_UP_WINDOW_ENDED to extendUntilMillis
+        }
+        return null
+    }
+}
 
 @Entity(
     tableName = "camera_events",

@@ -272,12 +272,13 @@ class BugFixesVerificationTest {
             rawDb.close()
         }
 
-        // Reopen with Room v10 + MIGRATION_8_9 + MIGRATION_9_10 — Room validates the entire migrated schema.
+        // Reopen with Room v11 + MIGRATION_8_9 + MIGRATION_9_10 + MIGRATION_10_11 — Room validates the entire migrated schema.
         val migratedDb = Room.databaseBuilder(context, AlertFoldDatabase::class.java, dbFile.absolutePath)
             .addMigrations(
                 AlertFoldDatabase.MIGRATION_7_8,
                 AlertFoldDatabase.MIGRATION_8_9,
-                AlertFoldDatabase.MIGRATION_9_10
+                AlertFoldDatabase.MIGRATION_9_10,
+                AlertFoldDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()

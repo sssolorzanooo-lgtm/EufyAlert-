@@ -139,6 +139,33 @@ interface AlertBundleDao {
     )
     suspend fun findOpenCollectingSimulatedBundle(ruleId: String, nowMillis: Long): AlertBundleEntity?
 
+    @Query(
+        """
+        SELECT * FROM alert_bundles
+        WHERE ruleId = :ruleId
+          AND status = 'COLLECTING'
+          AND windowEndsAtMillis <= :refTimeMillis
+          AND EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        ORDER BY updatedAtMillis DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findExpiredCollectingRealBundle(ruleId: String, refTimeMillis: Long): AlertBundleEntity?
+
+    @Query(
+        """
+        SELECT * FROM alert_bundles
+        WHERE ruleId = :ruleId
+          AND status = 'COLLECTING'
+          AND windowEndsAtMillis <= :refTimeMillis
+          AND EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id)
+          AND NOT EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        ORDER BY updatedAtMillis DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findExpiredCollectingSimulatedBundle(ruleId: String, refTimeMillis: Long): AlertBundleEntity?
+
     @Query("SELECT * FROM alert_bundles WHERE ruleId = :ruleId AND status = 'READY' AND extendUntilMillis > :nowMillis ORDER BY updatedAtMillis DESC LIMIT 1")
     suspend fun findExtendableBundle(ruleId: String, nowMillis: Long): AlertBundleEntity?
 
@@ -218,11 +245,58 @@ interface AlertBundleDao {
     )
     suspend fun closeExtendWindowByNotificationId(notificationId: Int)
 
-    @Query("UPDATE alert_bundles SET status = 'DISMISSED', extendUntilMillis = 0, updatedAtMillis = :updatedAtMillis WHERE id = :bundleId")
-    suspend fun dismissBundleAndCloseExtend(bundleId: String, updatedAtMillis: Long = System.currentTimeMillis())
+    @Query(
+        """
+        UPDATE alert_bundles
+        SET isSwiped = 1,
+            statusReason = :reason,
+            statusReasonAtMillis = :reasonAtMillis
+        WHERE notificationId = :notificationId AND status != 'DISMISSED'
+        """
+    )
+    suspend fun markSwipedByNotificationId(
+        notificationId: Int,
+        reason: String,
+        reasonAtMillis: Long
+    )
+
+    @Query(
+        """
+        UPDATE alert_bundles
+        SET status = 'DISMISSED',
+            windowEndsAtMillis = 0,
+            extendUntilMillis = 0,
+            isSwiped = 0,
+            statusReason = :reason,
+            statusReasonAtMillis = :updatedAtMillis,
+            updatedAtMillis = :updatedAtMillis
+        WHERE id = :bundleId
+        """
+    )
+    suspend fun dismissBundleAndCloseExtend(
+        bundleId: String,
+        reason: String = BundleReasons.DISMISSED_IN_APP,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    )
 
     @Query("UPDATE alert_bundles SET status = :status, updatedAtMillis = :updatedAtMillis WHERE id = :bundleId")
     suspend fun setStatus(bundleId: String, status: BundleStatus, updatedAtMillis: Long = System.currentTimeMillis())
+
+    @Query(
+        """
+        UPDATE alert_bundles
+        SET status = :status,
+            statusReason = '',
+            statusReasonAtMillis = 0,
+            updatedAtMillis = :updatedAtMillis
+        WHERE id = :bundleId
+        """
+    )
+    suspend fun restoreBundleState(
+        bundleId: String,
+        status: BundleStatus = BundleStatus.READY,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    )
 
     @Query("DELETE FROM alert_bundles WHERE status = 'DISMISSED'")
     suspend fun deleteDismissedBundles()
@@ -276,9 +350,10 @@ interface CameraEventDao {
         SELECT e.* FROM camera_events e
         INNER JOIN alert_bundles b ON b.id = e.bundleId
         WHERE e.sourceKey = :sourceKey
+          AND b.status != 'DISMISSED'
           AND (
-              (b.status = 'COLLECTING' AND b.windowEndsAtMillis > :nowMillis)
-              OR (b.status = 'READY' AND b.extendUntilMillis > :nowMillis)
+              b.status = 'COLLECTING'
+              OR (b.status = 'READY' AND b.extendUntilMillis > :refTimeMillis)
           )
         ORDER BY e.capturedAtMillis DESC
         LIMIT 1
@@ -286,7 +361,7 @@ interface CameraEventDao {
     )
     suspend fun findLatestEventBySourceKeyInOpenBundle(
         sourceKey: String,
-        nowMillis: Long
+        refTimeMillis: Long
     ): CameraEventEntity?
 
     @Query("SELECT imageRef FROM camera_events")
@@ -312,7 +387,7 @@ interface CameraEventDao {
         AlertBundleEntity::class,
         CameraEventEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(AlertFoldConverters::class)
@@ -344,6 +419,14 @@ abstract class AlertFoldDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_bundles ADD COLUMN isSwiped INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alert_bundles ADD COLUMN statusReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE alert_bundles ADD COLUMN statusReasonAtMillis INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AlertFoldDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -351,7 +434,7 @@ abstract class AlertFoldDatabase : RoomDatabase() {
                     AlertFoldDatabase::class.java,
                     "alertfold.db"
                 )
-                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5, 6)
                     .build()
                     .also { INSTANCE = it }

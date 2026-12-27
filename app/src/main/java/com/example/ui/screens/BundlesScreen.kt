@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -580,6 +581,7 @@ private fun AlertBundleCard(
     val appAccent = Color(bundle.accentHex)
     val isCollecting = bundle.status == BundleStatus.COLLECTING
     val isExtending = bundle.status == BundleStatus.READY && bundle.extendUntilMillis > nowMillis
+    val statusReasonEntry = bundle.resolveStatusReason(nowMillis)
     val latestEventMillis = events.maxOfOrNull { it.capturedAtMillis } ?: bundle.updatedAtMillis
     val isRinging = coverDisplay.isRinging
     val borderColor = when {
@@ -741,6 +743,34 @@ private fun AlertBundleCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        if (statusReasonEntry != null) {
+                            val (reasonLabel, reasonAtMillis) = statusReasonEntry
+                            val reasonIcon = if (reasonLabel == com.example.data.BundleReasons.FOLLOW_UP_WINDOW_ENDED) {
+                                Icons.Rounded.Schedule
+                            } else {
+                                Icons.Rounded.NotificationsOff
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = reasonIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "$reasonLabel · ${formatExactTime(reasonAtMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("bundle_collapsed_reason_${bundle.id}")
+                                )
+                            }
                         }
                     }
 
@@ -1012,7 +1042,34 @@ private fun AlertBundleCard(
                             )
                         }
 
-                        if (isCollecting || isExtending) {
+                        if (statusReasonEntry != null) {
+                            val (reasonLabel, reasonAtMillis) = statusReasonEntry
+                            val reasonIcon = if (reasonLabel == com.example.data.BundleReasons.FOLLOW_UP_WINDOW_ENDED) {
+                                Icons.Rounded.Schedule
+                            } else {
+                                Icons.Rounded.NotificationsOff
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = reasonIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "$reasonLabel · ${formatExactTime(reasonAtMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("bundle_expanded_reason_${bundle.id}")
+                                )
+                            }
+                        }
+
+                        if (isCollecting || isExtending || statusReasonEntry != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                         }
 

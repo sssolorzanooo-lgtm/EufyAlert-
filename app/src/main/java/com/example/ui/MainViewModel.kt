@@ -335,7 +335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val updated = repository.getBundleWithEvents(bundleId) ?: return@launch
             val rule = repository.getRule(updated.bundle.ruleId)
             val prefs = uiState.value.preferences
-            if (rule?.autoNotify == true && prefs.autoNotifyEnabled) {
+            if (!updated.bundle.isSwiped && rule?.autoNotify == true && prefs.autoNotifyEnabled) {
                 notificationPublisher.publishBundleNotification(
                     item = updated,
                     maxOtherRows = prefs.maxShadeExtraRows,
@@ -353,7 +353,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val winner = updated.bestEvent?.cameraZone ?: "latest"
                 val rule = repository.getRule(updated.bundle.ruleId)
                 val prefs = uiState.value.preferences
-                if (rule?.autoNotify == true && prefs.autoNotifyEnabled) {
+                if (updated.bundle.isSwiped) {
+                    _toasts.tryEmit(UiToast.Info("Applied order ($winner) — kept notification hidden."))
+                } else if (rule?.autoNotify == true && prefs.autoNotifyEnabled) {
                     val posted = notificationPublisher.publishBundleNotification(
                         item = updated,
                         maxOtherRows = prefs.maxShadeExtraRows,

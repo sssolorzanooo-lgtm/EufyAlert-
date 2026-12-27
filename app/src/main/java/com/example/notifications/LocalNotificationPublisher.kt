@@ -488,7 +488,7 @@ class LocalNotificationPublisher(private val context: Context) {
             .setPriority(
                 if (silentUpdate) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH
             )
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(silentUpdate)
             .setSilent(silentUpdate)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -538,7 +538,7 @@ class LocalNotificationPublisher(private val context: Context) {
             .setPriority(
                 if (silentUpdate) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH
             )
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(silentUpdate)
             .setSilent(silentUpdate)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

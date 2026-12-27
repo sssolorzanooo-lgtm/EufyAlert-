@@ -10,7 +10,9 @@ data class LiveCaptureResult(
     val bundle: BundleWithEvents,
     val eventId: String,
     val isUpdate: Boolean,
-    val wasExtended: Boolean = false
+    val wasExtended: Boolean = false,
+    val isSwiped: Boolean = false,
+    val unswipedByNewAlert: Boolean = false
 )
 
 /**
@@ -438,7 +440,7 @@ class AlertBundlerRepository(
         val effectiveCaption = caption.ifBlank { "Notification captured" }
 
         val existingEvent = if (sourceKey.isNotBlank()) {
-            eventDao.findLatestEventBySourceKeyInOpenBundle(sourceKey, nowMillis)
+            eventDao.findLatestEventBySourceKeyInOpenBundle(sourceKey, postedAtMillis)
         } else {
             null
         }
@@ -483,27 +485,54 @@ class AlertBundlerRepository(
                     bundle = updated,
                     eventId = existingEvent.id,
                     isUpdate = true,
-                    wasExtended = bundle.bundle.status == BundleStatus.READY
+                    wasExtended = bundle.bundle.status == BundleStatus.READY,
+                    isSwiped = updated.bundle.isSwiped,
+                    unswipedByNewAlert = false
                 )
             }
         }
 
         val isRealNotification = sourceKey.isNotBlank()
         val openBundle = if (isRealNotification) {
-            bundleDao.findOpenCollectingRealBundle(rule.id, nowMillis)
+            bundleDao.findOpenCollectingRealBundle(rule.id, postedAtMillis)
         } else {
-            bundleDao.findOpenCollectingSimulatedBundle(rule.id, nowMillis)
+            bundleDao.findOpenCollectingSimulatedBundle(rule.id, postedAtMillis)
         }
-        val extendableBundle = if (openBundle == null) {
-            if (isRealNotification) {
-                bundleDao.findExtendableRealBundle(rule.id, nowMillis)
+
+        // If a bundle is still marked COLLECTING after its initial window passed (for example,
+        // finalization was delayed by settling or a restart), check whether this alert still
+        // falls within its follow-up window; if so, finalize it first instead of splitting.
+        var finalizedExpiredBundle: AlertBundleEntity? = null
+        if (openBundle == null) {
+            val expiredCollecting = if (isRealNotification) {
+                bundleDao.findExpiredCollectingRealBundle(rule.id, postedAtMillis)
             } else {
-                bundleDao.findExtendableSimulatedBundle(rule.id, nowMillis)
+                bundleDao.findExpiredCollectingSimulatedBundle(rule.id, postedAtMillis)
+            }
+            if (expiredCollecting != null) {
+                val expiredWithEvents = bundleDao.getBundleWithEvents(expiredCollecting.id)
+                val expiredLastEventAt = expiredWithEvents?.events?.maxOfOrNull { it.capturedAtMillis }
+                    ?: expiredCollecting.windowEndsAtMillis
+                if (expiredLastEventAt + extendDurationMs > postedAtMillis) {
+                    finalizedExpiredBundle = finalizeBundle(
+                        bundleId = expiredCollecting.id,
+                        continueWindowSeconds = continueWindowSeconds
+                    )?.bundle
+                }
+            }
+        }
+
+        val extendableBundle = if (openBundle == null) {
+            finalizedExpiredBundle ?: if (isRealNotification) {
+                bundleDao.findExtendableRealBundle(rule.id, postedAtMillis)
+            } else {
+                bundleDao.findExtendableSimulatedBundle(rule.id, postedAtMillis)
             }
         } else null
         val wasExtended = extendableBundle != null
 
         val targetBundle = openBundle ?: extendableBundle
+        val wasTargetSwiped = targetBundle?.isSwiped == true
         val existingBundleWithEvents = targetBundle?.let { bundleDao.getBundleWithEvents(it.id) }
         val existingMaxWave = existingBundleWithEvents?.events?.maxOfOrNull { it.waveNumber } ?: 0
         val existingLastEventAt = existingBundleWithEvents?.events?.maxOfOrNull { it.capturedAtMillis } ?: 0L
@@ -515,16 +544,24 @@ class AlertBundlerRepository(
             existingMaxWave == 0 && extendableBundle.windowEndsAtMillis > 0L && postedAtMillis >= extendableBundle.windowEndsAtMillis -> existingMaxWave + 1
             else -> existingMaxWave
         }
-        val extendAnchorMillis = minOf(maxOf(existingLastEventAt, postedAtMillis), nowMillis)
+        val extendAnchorMillis = maxOf(existingLastEventAt, postedAtMillis)
 
         val bundle = when {
             openBundle != null -> {
-                openBundle.copy(updatedAtMillis = nowMillis).also { bundleDao.upsertBundle(it) }
+                openBundle.copy(
+                    updatedAtMillis = nowMillis,
+                    isSwiped = if (wasTargetSwiped) false else openBundle.isSwiped,
+                    statusReason = if (wasTargetSwiped) "" else openBundle.statusReason,
+                    statusReasonAtMillis = if (wasTargetSwiped) 0L else openBundle.statusReasonAtMillis
+                ).also { bundleDao.upsertBundle(it) }
             }
             extendableBundle != null -> {
                 extendableBundle.copy(
                     updatedAtMillis = nowMillis,
-                    extendUntilMillis = extendAnchorMillis + extendDurationMs
+                    extendUntilMillis = extendAnchorMillis + extendDurationMs,
+                    isSwiped = if (wasTargetSwiped) false else extendableBundle.isSwiped,
+                    statusReason = if (wasTargetSwiped) "" else extendableBundle.statusReason,
+                    statusReasonAtMillis = if (wasTargetSwiped) 0L else extendableBundle.statusReasonAtMillis
                 ).also { bundleDao.upsertBundle(it) }
             }
             else -> {
@@ -541,12 +578,15 @@ class AlertBundlerRepository(
                     selectionRationale = "Choosing highest-priority device title as alerts arrive…",
                     status = BundleStatus.COLLECTING,
                     windowSeconds = rule.windowSeconds,
-                    windowEndsAtMillis = nowMillis + rule.windowSeconds * 1000L,
+                    windowEndsAtMillis = postedAtMillis + rule.windowSeconds * 1000L,
                     startedAtMillis = postedAtMillis,
                     updatedAtMillis = nowMillis,
                     isExpanded = false,
                     notificationId = safeNotificationId(newId),
-                    extendUntilMillis = 0L
+                    extendUntilMillis = 0L,
+                    isSwiped = false,
+                    statusReason = "",
+                    statusReasonAtMillis = 0L
                 ).also { bundleDao.upsertBundle(it) }
             }
         }
@@ -582,8 +622,7 @@ class AlertBundlerRepository(
             coverEvent = winnerEvent,
             fallbackTitle = title.ifBlank { rule.appName }
         )
-        val latestEventAt = updatedItem.events.maxOfOrNull { it.capturedAtMillis } ?: nowMillis
-        val finalExtendAnchor = minOf(latestEventAt, nowMillis)
+        val latestEventAt = updatedItem.events.maxOfOrNull { it.capturedAtMillis } ?: postedAtMillis
         bundleDao.upsertBundle(
             updatedItem.bundle.copy(
                 title = dynamicTitle,
@@ -596,17 +635,20 @@ class AlertBundlerRepository(
                 },
                 updatedAtMillis = nowMillis,
                 extendUntilMillis = if (wasExtended) {
-                    finalExtendAnchor + extendDurationMs
+                    latestEventAt + extendDurationMs
                 } else {
                     updatedItem.bundle.extendUntilMillis
                 }
             )
         )
+        val finalBundle = bundleDao.getBundleWithEvents(bundle.id)!!
         return LiveCaptureResult(
-            bundle = bundleDao.getBundleWithEvents(bundle.id)!!,
+            bundle = finalBundle,
             eventId = event.id,
             isUpdate = false,
-            wasExtended = wasExtended
+            wasExtended = wasExtended,
+            isSwiped = finalBundle.bundle.isSwiped,
+            unswipedByNewAlert = wasTargetSwiped
         )
     }
 
@@ -629,7 +671,7 @@ class AlertBundlerRepository(
         val nowMillis = System.currentTimeMillis()
         val extendDurationMs = continueWindowSeconds.coerceIn(60, 600) * 1000L
         val lastEventAt = item.events.maxOfOrNull { it.capturedAtMillis } ?: nowMillis
-        val anchorMillis = minOf(lastEventAt, nowMillis)
+        val anchorMillis = lastEventAt
         val keepManual = item.bundle.isManualCover
         val resolvedBestId = if (keepManual) item.bundle.bestEventId else sel.bestEventId
         val winnerEvent = sel.updatedEvents.firstOrNull { it.id == resolvedBestId }
@@ -815,6 +857,21 @@ class AlertBundlerRepository(
         return bundleDao.getBundleWithEvents(bundleId)
     }
 
+    suspend fun markBundleSwipedByNotificationId(
+        notificationId: Int,
+        reason: String,
+        reasonAtMillis: Long = System.currentTimeMillis()
+    ): List<String> {
+        if (notificationId == 0) return emptyList()
+        val ids = bundleDao.getActiveBundleIdsByNotificationId(notificationId)
+        bundleDao.markSwipedByNotificationId(
+            notificationId = notificationId,
+            reason = reason,
+            reasonAtMillis = reasonAtMillis
+        )
+        return ids
+    }
+
     suspend fun closeExtendWindowForNotificationId(notificationId: Int): List<String> {
         if (notificationId == 0) return emptyList()
         val ids = bundleDao.getActiveBundleIdsByNotificationId(notificationId)
@@ -823,11 +880,11 @@ class AlertBundlerRepository(
     }
 
     suspend fun dismissBundle(bundleId: String) {
-        bundleDao.dismissBundleAndCloseExtend(bundleId)
+        bundleDao.dismissBundleAndCloseExtend(bundleId, reason = BundleReasons.DISMISSED_IN_APP)
     }
 
     suspend fun restoreBundle(bundleId: String) {
-        bundleDao.setStatus(bundleId, BundleStatus.READY)
+        bundleDao.restoreBundleState(bundleId, BundleStatus.READY)
     }
 
     suspend fun clearDismissedHistory() {

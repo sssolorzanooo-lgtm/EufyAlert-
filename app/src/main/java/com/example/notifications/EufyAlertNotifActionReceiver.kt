@@ -35,6 +35,7 @@ class EufyAlertNotifActionReceiver : BroadcastReceiver() {
                 } else {
                     repo.toggleShadeExpanded(bundleId)
                 } ?: return@launch
+                if (updated.bundle.isSwiped) return@launch
                 val prefs = UserPreferencesRepository(appContext).preferences.first()
                 LocalNotificationPublisher(appContext).publishBundleNotification(
                     item = updated,
