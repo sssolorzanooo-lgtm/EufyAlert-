@@ -87,6 +87,18 @@ class AppUpdateManager(
         }
     }
 
+    suspend fun checkAndRecordIfSuccessful(
+        currentBuild: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        onSaveTimestamp: suspend (Long) -> Unit
+    ): UpdateCheckResult {
+        val result = checkForUpdate(currentBuild)
+        if (shouldSaveLastCheckTimestamp(result)) {
+            onSaveTimestamp(nowMillis)
+        }
+        return result
+    }
+
     suspend fun downloadApk(
         context: Context,
         release: AppReleaseInfo,
@@ -179,6 +191,13 @@ class AppUpdateManager(
 
         fun shouldAutoCheckNow(lastCheckMillis: Long, nowMillis: Long): Boolean =
             lastCheckMillis <= 0L || (nowMillis - lastCheckMillis) >= DAILY_CHECK_INTERVAL_MS
+
+        fun shouldSaveLastCheckTimestamp(result: UpdateCheckResult): Boolean = when (result) {
+            is UpdateCheckResult.UpdateAvailable,
+            is UpdateCheckResult.UpToDate,
+            UpdateCheckResult.NoReleaseYet -> true
+            is UpdateCheckResult.Error -> false
+        }
 
         fun parseBuildNumberFromTag(tagName: String?): Int? {
             if (tagName.isNullOrBlank()) return null

@@ -106,6 +106,26 @@ object BundleDayGrouping {
         return "$bundleLabel · $alertLabel"
     }
 
+    fun findBundleListItemIndex(
+        dayGroups: List<BundleDayGroup>,
+        expandedDayKeys: Set<String>,
+        targetBundleId: String
+    ): Int? {
+        var index = 1 // 0 is the "header" item
+        for (group in dayGroups) {
+            index++ // "day_header_${group.dayKey}"
+            val isExpanded = group.isToday || group.dayKey in expandedDayKeys
+            if (isExpanded) {
+                val offset = group.bundles.indexOfFirst { it.bundle.id == targetBundleId }
+                if (offset >= 0) {
+                    return index + offset
+                }
+                index += group.bundles.size
+            }
+        }
+        return null
+    }
+
     private fun parseDayKeyMidday(dayKey: String, timeZone: TimeZone): Calendar? {
         val parts = dayKey.split("-")
         if (parts.size != 3) return null
@@ -118,3 +138,9 @@ object BundleDayGrouping {
         }
     }
 }
+
+data class BundleScrollRequest(
+    val bundleId: String,
+    val dayKey: String,
+    val token: Long
+)

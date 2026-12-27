@@ -24,7 +24,8 @@ data class UserPreferences(
     val thumbnailSettleSeconds: Int = 14,
     val autoDismissOriginals: Boolean = true,
     val continueBundleWindowSeconds: Int = 180,
-    val autoDeleteDays: Int = 2,
+    val autoDeleteDays: Int = DEFAULT_AUTO_DELETE_DAYS,
+    val autoDeleteProtectedBeforeMillis: Long = 0L,
     val maxShadeExtraRows: Int = 10,
     val showNotifOverflowLink: Boolean = true,
     val compactGridLargeBundles: Boolean = true,
@@ -34,7 +35,11 @@ data class UserPreferences(
     val ringerIconKey: String = RingerIconOption.DEFAULT.key,
     val hasPromptedBatteryOptimization: Boolean = false,
     val lastUpdateCheckMillis: Long = 0L
-)
+) {
+    companion object {
+        const val DEFAULT_AUTO_DELETE_DAYS = 7
+    }
+}
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
@@ -45,6 +50,7 @@ class UserPreferencesRepository(private val context: Context) {
         val AUTO_DISMISS_ORIGINALS = booleanPreferencesKey("auto_dismiss_originals")
         val CONTINUE_BUNDLE_WINDOW_SECONDS = intPreferencesKey("continue_bundle_window_seconds")
         val AUTO_DELETE_DAYS = intPreferencesKey("auto_delete_days")
+        val AUTO_DELETE_PROTECTED_BEFORE_MILLIS = androidx.datastore.preferences.core.longPreferencesKey("auto_delete_protected_before_millis")
         val MAX_SHADE_EXTRA_ROWS = intPreferencesKey("max_shade_extra_rows")
         val SHOW_NOTIF_OVERFLOW_LINK = booleanPreferencesKey("show_notif_overflow_link")
         val COMPACT_GRID_LARGE_BUNDLES = booleanPreferencesKey("compact_grid_large_bundles")
@@ -71,7 +77,8 @@ class UserPreferencesRepository(private val context: Context) {
             autoDismissOriginals = prefs[Keys.AUTO_DISMISS_ORIGINALS] ?: true,
             continueBundleWindowSeconds = (prefs[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] ?: 180)
                 .coerceIn(60, 600),
-            autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: 2).coerceAtLeast(0),
+            autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: UserPreferences.DEFAULT_AUTO_DELETE_DAYS).coerceAtLeast(0),
+            autoDeleteProtectedBeforeMillis = (prefs[Keys.AUTO_DELETE_PROTECTED_BEFORE_MILLIS] ?: 0L).coerceAtLeast(0L),
             maxShadeExtraRows = (prefs[Keys.MAX_SHADE_EXTRA_ROWS] ?: 10).coerceIn(2, 12),
             showNotifOverflowLink = prefs[Keys.SHOW_NOTIF_OVERFLOW_LINK] ?: true,
             compactGridLargeBundles = prefs[Keys.COMPACT_GRID_LARGE_BUNDLES] ?: true,
@@ -114,6 +121,27 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoDeleteDays(days: Int) {
         context.alertFoldDataStore.edit {
             it[Keys.AUTO_DELETE_DAYS] = days.coerceAtLeast(0)
+            // User made an explicit retention choice, so lift any default-migration protection.
+            it[Keys.AUTO_DELETE_PROTECTED_BEFORE_MILLIS] = 0L
+        }
+    }
+
+    /**
+     * When upgrading from a build where auto_delete_days was unset, persist the new 7-day
+     * default and record a protection floor if existing bundles are present so they are never
+     * deleted simply because the default changed.
+     */
+    suspend fun ensureAutoDeleteDefaultMigrated(
+        hasExistingBundles: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        context.alertFoldDataStore.edit { prefs ->
+            if (!prefs.contains(Keys.AUTO_DELETE_DAYS)) {
+                prefs[Keys.AUTO_DELETE_DAYS] = UserPreferences.DEFAULT_AUTO_DELETE_DAYS
+                if (hasExistingBundles) {
+                    prefs[Keys.AUTO_DELETE_PROTECTED_BEFORE_MILLIS] = nowMillis
+                }
+            }
         }
     }
 
@@ -184,6 +212,7 @@ class UserPreferencesRepository(private val context: Context) {
             val snappedContinue = ((prefs.continueBundleWindowSeconds.coerceIn(60, 600) + 15) / 30) * 30
             store[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] = snappedContinue.coerceIn(60, 600)
             store[Keys.AUTO_DELETE_DAYS] = prefs.autoDeleteDays.coerceAtLeast(0)
+            store[Keys.AUTO_DELETE_PROTECTED_BEFORE_MILLIS] = 0L
             store[Keys.MAX_SHADE_EXTRA_ROWS] = prefs.maxShadeExtraRows.coerceIn(2, 12)
             store[Keys.SHOW_NOTIF_OVERFLOW_LINK] = prefs.showNotifOverflowLink
             store[Keys.COMPACT_GRID_LARGE_BUNDLES] = prefs.compactGridLargeBundles

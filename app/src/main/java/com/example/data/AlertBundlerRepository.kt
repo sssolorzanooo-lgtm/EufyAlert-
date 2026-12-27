@@ -435,7 +435,8 @@ class AlertBundlerRepository(
         postedAtMillis: Long,
         sameAlertWindowMs: Long = AlertUpdateMatcher.DEFAULT_UPDATE_WINDOW_MS,
         continueWindowSeconds: Int = 180,
-        lastPostTimeMillis: Long = 0L
+        lastPostTimeMillis: Long = 0L,
+        isFromMissedScan: Boolean = false
     ): LiveCaptureResult {
         val validPostTimeMillis = lastPostTimeMillis.coerceAtLeast(0L)
         val nowMillis = System.currentTimeMillis()
@@ -537,6 +538,7 @@ class AlertBundlerRepository(
 
         val targetBundle = openBundle ?: extendableBundle
         val wasTargetSwiped = targetBundle?.isSwiped == true
+        val shouldUnswipeTarget = wasTargetSwiped && !isFromMissedScan
         val existingBundleWithEvents = targetBundle?.let { bundleDao.getBundleWithEvents(it.id) }
         val existingMaxWave = existingBundleWithEvents?.events?.maxOfOrNull { it.waveNumber } ?: 0
         val existingLastEventAt = existingBundleWithEvents?.events?.maxOfOrNull { it.capturedAtMillis } ?: 0L
@@ -555,18 +557,18 @@ class AlertBundlerRepository(
             openBundle != null -> {
                 openBundle.copy(
                     updatedAtMillis = nowMillis,
-                    isSwiped = if (wasTargetSwiped) false else openBundle.isSwiped,
-                    statusReason = if (wasTargetSwiped) "" else openBundle.statusReason,
-                    statusReasonAtMillis = if (wasTargetSwiped) 0L else openBundle.statusReasonAtMillis
+                    isSwiped = if (shouldUnswipeTarget) false else openBundle.isSwiped,
+                    statusReason = if (shouldUnswipeTarget) "" else openBundle.statusReason,
+                    statusReasonAtMillis = if (shouldUnswipeTarget) 0L else openBundle.statusReasonAtMillis
                 ).also { bundleDao.upsertBundle(it) }
             }
             extendableBundle != null -> {
                 extendableBundle.copy(
                     updatedAtMillis = nowMillis,
                     extendUntilMillis = extendAnchorMillis + extendDurationMs,
-                    isSwiped = if (wasTargetSwiped) false else extendableBundle.isSwiped,
-                    statusReason = if (wasTargetSwiped) "" else extendableBundle.statusReason,
-                    statusReasonAtMillis = if (wasTargetSwiped) 0L else extendableBundle.statusReasonAtMillis
+                    isSwiped = if (shouldUnswipeTarget) false else extendableBundle.isSwiped,
+                    statusReason = if (shouldUnswipeTarget) "" else extendableBundle.statusReason,
+                    statusReasonAtMillis = if (shouldUnswipeTarget) 0L else extendableBundle.statusReasonAtMillis
                 ).also { bundleDao.upsertBundle(it) }
             }
             else -> {
@@ -675,9 +677,46 @@ class AlertBundlerRepository(
             isUpdate = false,
             wasExtended = wasExtended,
             isSwiped = finalBundle.bundle.isSwiped,
-            unswipedByNewAlert = wasTargetSwiped,
+            unswipedByNewAlert = shouldUnswipeTarget,
             newBundleReason = newBundleReason
         )
+    }
+
+    suspend fun hasAnyBundles(): Boolean = bundleDao.countAllBundles() > 0
+
+    suspend fun isEventAlreadyRecorded(
+        sourceKey: String,
+        rawPostTimeMillis: Long,
+        title: String,
+        caption: String,
+        postedAtMillis: Long,
+        hasImage: Boolean,
+        sameAlertWindowMs: Long = AlertUpdateMatcher.DEFAULT_UPDATE_WINDOW_MS
+    ): Boolean {
+        if (sourceKey.isBlank()) return false
+        if (rawPostTimeMillis > 0L && eventDao.existsBySourceKeyAndPostTime(sourceKey, rawPostTimeMillis)) {
+            return true
+        }
+        val candidates = eventDao.findEventsBySourceKey(sourceKey)
+        if (candidates.isEmpty()) return false
+        val effectiveTitle = title.trim()
+        val effectiveCaption = caption.trim()
+        return candidates.any { existing ->
+            if (rawPostTimeMillis > 0L && existing.lastPostTimeMillis == rawPostTimeMillis) {
+                return@any true
+            }
+            AlertUpdateMatcher.isSameAlert(
+                existingTitle = existing.cameraZone,
+                existingCaption = existing.caption,
+                existingTimestampMillis = existing.capturedAtMillis,
+                existingHasImage = existing.imageRef.isNotBlank(),
+                incomingTitle = effectiveTitle.ifBlank { existing.cameraZone },
+                incomingCaption = effectiveCaption.ifBlank { existing.caption },
+                incomingTimestampMillis = postedAtMillis,
+                incomingHasImage = hasImage,
+                updateWindowMs = sameAlertWindowMs
+            )
+        }
     }
 
     suspend fun getCollectingBundlesSnapshot(): List<BundleWithEvents> =
@@ -948,13 +987,16 @@ class AlertBundlerRepository(
         return activeIds
     }
 
-    suspend fun pruneOldBundles(retentionDays: Int): List<Int> {
+    suspend fun pruneOldBundles(
+        retentionDays: Int,
+        minUpdatedAtMillis: Long = 0L,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<Int> {
         if (retentionDays <= 0) return emptyList()
-        val nowMillis = System.currentTimeMillis()
         val cutoffMillis = nowMillis - retentionDays.toLong() * 86_400_000L
-        val notifIds = bundleDao.getNotificationIdsOlderThan(cutoffMillis, nowMillis)
+        val notifIds = bundleDao.getNotificationIdsOlderThan(cutoffMillis, nowMillis, minUpdatedAtMillis)
         if (notifIds.isNotEmpty()) {
-            bundleDao.deleteBundlesOlderThan(cutoffMillis, nowMillis)
+            bundleDao.deleteBundlesOlderThan(cutoffMillis, nowMillis, minUpdatedAtMillis)
         }
         return notifIds
     }

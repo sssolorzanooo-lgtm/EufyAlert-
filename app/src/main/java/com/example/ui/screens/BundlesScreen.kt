@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -136,10 +137,13 @@ fun BundlesScreen(
     ringerIconKey: String = RingerIconOption.DEFAULT.key,
     expandedDayKeys: Set<String> = emptySet(),
     onToggleDayExpanded: (String) -> Unit = {},
+    scrollToBundleRequest: BundleScrollRequest? = null,
+    onConsumeScrollToBundle: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val amberGlow = SignalAmber.copy(alpha = 0.07f)
     var showClearDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val timeZone = java.util.TimeZone.getDefault()
     val todayKey = BundleDayGrouping.formatDayKey(nowMillis, timeZone)
     val dayGroups = remember(bundles, todayKey, timeZone.id) {
@@ -148,6 +152,17 @@ fun BundlesScreen(
             nowMillis = nowMillis,
             timeZone = timeZone
         )
+    }
+
+    LaunchedEffect(scrollToBundleRequest, dayGroups, expandedDayKeys) {
+        val request = scrollToBundleRequest ?: return@LaunchedEffect
+        val targetIndex = BundleDayGrouping.findBundleListItemIndex(
+            dayGroups = dayGroups,
+            expandedDayKeys = expandedDayKeys,
+            targetBundleId = request.bundleId
+        ) ?: return@LaunchedEffect
+        listState.animateScrollToItem(targetIndex)
+        onConsumeScrollToBundle(request.token)
     }
 
     if (showClearDialog) {
@@ -190,6 +205,7 @@ fun BundlesScreen(
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier

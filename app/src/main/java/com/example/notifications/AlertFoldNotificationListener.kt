@@ -99,6 +99,25 @@ internal fun shouldDismissActiveNotification(
 internal fun shouldLogRemoval(isOwnPackage: Boolean, isBundledApp: Boolean): Boolean =
     isOwnPackage || isBundledApp
 
+internal fun shouldInspectStatusBarNotification(
+    sbn: StatusBarNotification?,
+    ownPackageName: String
+): Boolean {
+    val statusBarNotif = sbn ?: return false
+    val sourcePkg = statusBarNotif.packageName ?: return false
+    if (sourcePkg == ownPackageName) return false
+    val notification = statusBarNotif.notification ?: return false
+    val flags = notification.flags
+    if (statusBarNotif.isOngoing ||
+        (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+        (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+        (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+    ) {
+        return false
+    }
+    return true
+}
+
 internal fun isOwnPackageSelfCancel(reason: Int): Boolean =
     reason == NotificationListenerService.REASON_APP_CANCEL ||
         reason == NotificationListenerService.REASON_APP_CANCEL_ALL
@@ -344,6 +363,10 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         @Volatile
         private var instanceRef: WeakReference<AlertFoldNotificationListener>? = null
 
+        @Volatile
+        var isConnected: Boolean = false
+            private set
+
         /**
          * Safely dismisses the specified original notification keys if the listener is connected
          * and each active notification's postTime still matches the captured postTime.
@@ -417,13 +440,26 @@ class AlertFoldNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instanceRef = WeakReference(this)
+        isConnected = true
         serviceScope.launch {
             repository.ensureSeeded()
             rescheduleOpenBundles()
+            processMissedActiveNotifications()
         }
     }
 
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isConnected = false
+        if (instanceRef?.get() === this) {
+            instanceRef = null
+        }
+        val rebound = NotificationAccessHelper.requestListenerRebind(applicationContext)
+        DiagnosticLogger.log(applicationContext, "REBIND", "source=disconnected requested=$rebound")
+    }
+
     override fun onDestroy() {
+        isConnected = false
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
@@ -438,23 +474,9 @@ class AlertFoldNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (!shouldInspectStatusBarNotification(sbn, applicationContext.packageName)) return
         val statusBarNotif = sbn ?: return
         val sourcePkg = statusBarNotif.packageName ?: return
-
-        // Never intercept our own summary notifications.
-        if (sourcePkg == applicationContext.packageName) return
-
-        val notification = statusBarNotif.notification ?: return
-        val flags = notification.flags
-
-        // Ignore persistent/ongoing alerts, foreground service bars, and blank group summary shells.
-        if (statusBarNotif.isOngoing ||
-            (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
-            (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
-            (flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        ) {
-            return
-        }
 
         val notifKey = statusBarNotif.key
         val nowMillis = System.currentTimeMillis()
@@ -473,6 +495,83 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             ),
             nowMillis = nowMillis
         )
+    }
+
+    internal suspend fun processMissedActiveNotifications(
+        activeOverride: Array<StatusBarNotification>? = null
+    ): Int {
+        val activeList = activeOverride ?: runCatching { activeNotifications }.getOrNull() ?: return 0
+        if (activeList.isEmpty()) return 0
+
+        val sorted = activeList
+            .filter { shouldInspectStatusBarNotification(it, applicationContext.packageName) }
+            .sortedBy { it.postTime }
+        if (sorted.isEmpty()) return 0
+
+        val prefs = prefsRepository.preferences.first()
+        val sameAlertWindowMs = AlertUpdateMatcher.updateWindowForSettle(prefs.thumbnailSettleSeconds)
+        var capturedCount = 0
+
+        for (sbn in sorted) {
+            val notifKey = sbn.key ?: continue
+            if (::captureCoordinator.isInitialized && captureCoordinator.hasKey(notifKey)) continue
+            val sourcePkg = sbn.packageName ?: continue
+            val rule = repository.getEnabledRuleForPackage(sourcePkg) ?: continue
+            val extracted = extractNotificationSnapshot(sbn)
+            val rawPostTimeMillis = sbn.postTime.takeIf { it > 0L } ?: 0L
+            val postedAtMillis = rawPostTimeMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+
+            if (EufyNotificationFilter.isEufyRule(rule, sourcePkg)) {
+                val priorities = repository.cameraPriorities.first()
+                val shouldCapture = EufyNotificationFilter.shouldBundle(
+                    title = extracted.title,
+                    caption = extracted.caption,
+                    searchText = extracted.searchText,
+                    orderedPriorities = priorities,
+                    triggerWords = prefs.bundleTriggerWords
+                )
+                if (!shouldCapture) continue
+            }
+
+            val alreadyRecorded = bundleMutex.withLock {
+                repository.isEventAlreadyRecorded(
+                    sourceKey = notifKey,
+                    rawPostTimeMillis = rawPostTimeMillis,
+                    title = extracted.title,
+                    caption = extracted.caption,
+                    postedAtMillis = postedAtMillis,
+                    hasImage = extracted.hasSnapshotImage,
+                    sameAlertWindowMs = sameAlertWindowMs
+                )
+            }
+            if (alreadyRecorded) continue
+
+            captureAndScheduleWindow(
+                rule = rule,
+                sourceKey = notifKey,
+                sourcePkg = sourcePkg,
+                title = extracted.title,
+                caption = extracted.caption,
+                searchText = extracted.searchText,
+                bitmap = extracted.bitmap,
+                contentIntent = extracted.contentIntent,
+                postedAtMillis = postedAtMillis,
+                rawPostTimeMillis = rawPostTimeMillis,
+                sameAlertWindowMs = sameAlertWindowMs,
+                pendingToRemove = null,
+                isFromMissedScan = true
+            )
+            capturedCount++
+        }
+
+        if (capturedCount > 0) {
+            DiagnosticLogger.log(
+                applicationContext,
+                "REBIND",
+                "missed_processed=$capturedCount"
+            )
+        }
+        return capturedCount
     }
 
     private suspend fun prepareAndWaitForSettle(slot: PendingSlot<CapturePayload>): Boolean {
@@ -695,7 +794,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         postedAtMillis: Long,
         rawPostTimeMillis: Long,
         sameAlertWindowMs: Long = AlertUpdateMatcher.DEFAULT_UPDATE_WINDOW_MS,
-        pendingToRemove: PendingSlot<CapturePayload>? = null
+        pendingToRemove: PendingSlot<CapturePayload>? = null,
+        isFromMissedScan: Boolean = false
     ) {
         val savedImageRef = if (bitmap != null) {
             ImageUtils.savePrivateThumbnail(applicationContext, bitmap).orEmpty()
@@ -715,7 +815,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 postedAtMillis = postedAtMillis,
                 sameAlertWindowMs = sameAlertWindowMs,
                 continueWindowSeconds = prefs.continueBundleWindowSeconds,
-                lastPostTimeMillis = rawPostTimeMillis
+                lastPostTimeMillis = rawPostTimeMillis,
+                isFromMissedScan = isFromMissedScan
             )
             // Link the copied PendingIntent to the exact Room event ID returned (never via
             // sourceKey lookup, which can collide when an app reuses its notification ID).
@@ -746,21 +847,24 @@ class AlertFoldNotificationListener : NotificationListenerService() {
 
         Log.i(
             TAG,
-            "Captured alert eventId=${captureResult.eventId} isUpdate=${captureResult.isUpdate} extended=${captureResult.wasExtended} swiped=${captureResult.isSwiped} unswiped=${captureResult.unswipedByNewAlert} key=$sourceKey bundle=${updatedBundle.bundle.id} count=${updatedBundle.events.size} windowEnds=${updatedBundle.bundle.windowEndsAtMillis} extendUntil=${updatedBundle.bundle.extendUntilMillis}"
+            "Captured alert eventId=${captureResult.eventId} isUpdate=${captureResult.isUpdate} extended=${captureResult.wasExtended} swiped=${captureResult.isSwiped} unswiped=${captureResult.unswipedByNewAlert} missedScan=$isFromMissedScan key=$sourceKey bundle=${updatedBundle.bundle.id} count=${updatedBundle.events.size} windowEnds=${updatedBundle.bundle.windowEndsAtMillis} extendUntil=${updatedBundle.bundle.extendUntilMillis}"
         )
 
         // Publish/update the summarized notification IMMEDIATELY once minEventsToBundle (default 2+)
         // alerts have settled in this bundle, and only dismiss original notifications AFTER the
         // summary notification is confirmed posted to the drawer.
         // Only the first post of a bundle or a genuinely new alert reposting a swiped bundle may
-        // pop up or sound; all other updates stay silent.
+        // pop up or sound; all other updates stay silent. During missed-alert scans, swiped
+        // bundles are never unswiped or reposted.
         val shouldRepostLoud = captureResult.unswipedByNewAlert
         val alreadyPosted = updatedBundle.bundle.hasPostedNotification
-        maybePublishAndDismiss(
-            bundleId = updatedBundle.bundle.id,
-            forceSilentUpdate = alreadyPosted && !shouldRepostLoud,
-            forceLoudAlert = shouldRepostLoud
-        )
+        if (!updatedBundle.bundle.isSwiped || shouldRepostLoud) {
+            maybePublishAndDismiss(
+                bundleId = updatedBundle.bundle.id,
+                forceSilentUpdate = (alreadyPosted && !shouldRepostLoud) || isFromMissedScan,
+                forceLoudAlert = shouldRepostLoud
+            )
+        }
 
         // Only schedule initial window finalization while the bundle is still COLLECTING.
         if (updatedBundle.bundle.status == BundleStatus.COLLECTING) {
@@ -774,8 +878,14 @@ class AlertFoldNotificationListener : NotificationListenerService() {
 
     private suspend fun rescheduleOpenBundles() {
         runCatching {
+            prefsRepository.ensureAutoDeleteDefaultMigrated(
+                hasExistingBundles = repository.hasAnyBundles()
+            )
             val prefs = prefsRepository.preferences.first()
-            val removedIds = repository.pruneOldBundles(prefs.autoDeleteDays)
+            val removedIds = repository.pruneOldBundles(
+                retentionDays = prefs.autoDeleteDays,
+                minUpdatedAtMillis = prefs.autoDeleteProtectedBeforeMillis
+            )
             if (removedIds.isNotEmpty()) {
                 removedIds.forEach { notificationPublisher.cancelBundleNotification(it) }
                 ImageUtils.pruneUnusedThumbnails(applicationContext, repository.getAllReferencedImageRefs())

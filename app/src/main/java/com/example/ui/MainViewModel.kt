@@ -26,6 +26,8 @@ import com.example.R
 import com.example.notifications.BatteryOptimizationHelper
 import com.example.notifications.LocalNotificationPublisher
 import com.example.notifications.NotificationAccessHelper
+import com.example.ui.screens.BundleDayGrouping
+import com.example.ui.screens.BundleScrollRequest
 import com.example.updates.AppReleaseInfo
 import com.example.updates.AppUpdateManager
 import com.example.updates.AppUpdateStatus
@@ -94,7 +96,8 @@ data class MainUiState(
     val expandedDayKeys: Set<String> = emptySet(),
     val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val bannerDismissedForBuild: Int? = null,
-    val scrollToUpdatesToken: Int = 0
+    val scrollToUpdatesToken: Int = 0,
+    val scrollToBundleRequest: BundleScrollRequest? = null
 ) {
     val activeRulesCount: Int get() = rules.count { it.enabled }
     val totalAlertsFolded: Int get() = bundles.sumOf { it.events.size }
@@ -132,6 +135,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
     private val _bannerDismissedForBuild = MutableStateFlow<Int?>(null)
     private val _scrollToUpdatesToken = MutableStateFlow(0)
+    private val _scrollToBundleRequest = MutableStateFlow<BundleScrollRequest?>(null)
+    private var nextBundleScrollToken = 1L
 
     private val _toasts = MutableSharedFlow<UiToast>(extraBufferCapacity = 8)
     val toasts: SharedFlow<UiToast> = _toasts.asSharedFlow()
@@ -175,9 +180,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 combine(
                     _updateStatus,
                     _bannerDismissedForBuild,
-                    _scrollToUpdatesToken
-                ) { updateStatus, dismissedBuild, scrollToken ->
-                    Triple(updateStatus, dismissedBuild, scrollToken)
+                    combine(_scrollToUpdatesToken, _scrollToBundleRequest) { uToken, bReq -> uToken to bReq }
+                ) { updateStatus, dismissedBuild, scrollPair ->
+                    Triple(updateStatus, dismissedBuild, scrollPair)
                 }
             ) { setupFlags, updateFlags -> setupFlags to updateFlags }
         ) { simRuleId, inspectedId, inspectedEv, prefsLoaded, combinedFlags ->
@@ -193,7 +198,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 setupFlags.third,
                 updateFlags.first,
                 updateFlags.second,
-                updateFlags.third
+                updateFlags.third.first,
+                updateFlags.third.second
             )
         }
     ) { first, second, extra ->
@@ -218,7 +224,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             expandedDayKeys = extra.expandedDayKeys,
             updateStatus = extra.updateStatus,
             bannerDismissedForBuild = extra.bannerDismissedForBuild,
-            scrollToUpdatesToken = extra.scrollToUpdatesToken
+            scrollToUpdatesToken = extra.scrollToUpdatesToken,
+            scrollToBundleRequest = extra.scrollToBundleRequest
         )
     }.stateIn(
         scope = viewModelScope,
@@ -233,11 +240,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            prefsRepository.ensureAutoDeleteDefaultMigrated(
+                hasExistingBundles = repository.hasAnyBundles()
+            )
             val initialPrefs = prefsRepository.preferences.first()
             DiagnosticLogger.setEnabled(getApplication(), initialPrefs.diagnosticLoggingEnabled)
             val retentionDays = initialPrefs.autoDeleteDays
             _isPreferencesLoaded.value = true
-            pruneExpiredBundlesInternal(retentionDays, notifyUser = false)
+            pruneExpiredBundlesInternal(
+                retentionDays = retentionDays,
+                minUpdatedAtMillis = initialPrefs.autoDeleteProtectedBeforeMillis,
+                notifyUser = false
+            )
             if (AppUpdateManager.shouldAutoCheckNow(
                     lastCheckMillis = initialPrefs.lastUpdateCheckMillis,
                     nowMillis = System.currentTimeMillis()
@@ -320,9 +334,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!isAutomatic) {
                 _updateStatus.value = AppUpdateStatus.Checking
             }
-            val now = System.currentTimeMillis()
-            prefsRepository.setLastUpdateCheckMillis(now)
-            when (val result = updateManager.checkForUpdate(BuildConfig.VERSION_CODE)) {
+            val result = updateManager.checkAndRecordIfSuccessful(
+                currentBuild = BuildConfig.VERSION_CODE,
+                nowMillis = System.currentTimeMillis()
+            ) { savedAtMillis ->
+                prefsRepository.setLastUpdateCheckMillis(savedAtMillis)
+            }
+            when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     _bannerDismissedForBuild.value = null
                     _updateStatus.value = AppUpdateStatus.UpdateAvailable(result.release)
@@ -484,10 +502,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _expandedDayKeys.value = if (dayKey in current) current - dayKey else current + dayKey
     }
 
+    fun requestListenerRebindOnAppOpen() {
+        val app = getApplication<Application>()
+        val rebound = NotificationAccessHelper.requestListenerRebind(app)
+        if (rebound) {
+            DiagnosticLogger.log(app, "REBIND", "source=app_open requested=true")
+        }
+    }
+
     fun focusBundleFromNotification(bundleId: String) {
         _currentTab.value = AppTab.BUNDLES
         viewModelScope.launch {
+            val target = repository.getBundleWithEvents(bundleId) ?: return@launch
+            if (target.bundle.status == BundleStatus.DISMISSED) return@launch
+            val dayKey = BundleDayGrouping.formatDayKey(BundleDayGrouping.latestAlertMillis(target))
+            _expandedDayKeys.value = _expandedDayKeys.value + dayKey
             repository.setExpanded(bundleId, true)
+            _scrollToBundleRequest.value = BundleScrollRequest(
+                bundleId = bundleId,
+                dayKey = dayKey,
+                token = nextBundleScrollToken++
+            )
+        }
+    }
+
+    fun consumeScrollToBundleRequest(token: Long) {
+        if (_scrollToBundleRequest.value?.token == token) {
+            _scrollToBundleRequest.value = null
         }
     }
 
@@ -950,7 +991,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoDeleteDays(days: Int) {
         viewModelScope.launch {
             prefsRepository.setAutoDeleteDays(days)
-            pruneExpiredBundlesInternal(days, notifyUser = true)
+            pruneExpiredBundlesInternal(days, minUpdatedAtMillis = 0L, notifyUser = true)
         }
     }
 
@@ -973,8 +1014,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun pruneExpiredBundlesInternal(retentionDays: Int, notifyUser: Boolean) {
-        val removedIds = repository.pruneOldBundles(retentionDays)
+    private suspend fun pruneExpiredBundlesInternal(
+        retentionDays: Int,
+        minUpdatedAtMillis: Long = 0L,
+        notifyUser: Boolean
+    ) {
+        val removedIds = repository.pruneOldBundles(
+            retentionDays = retentionDays,
+            minUpdatedAtMillis = minUpdatedAtMillis
+        )
         if (removedIds.isNotEmpty()) {
             removedIds.forEach { notificationPublisher.cancelBundleNotification(it) }
             val remainingRefs = repository.getAllReferencedImageRefs()
@@ -1134,6 +1182,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val expandedDayKeys: Set<String>,
         val updateStatus: AppUpdateStatus,
         val bannerDismissedForBuild: Int?,
-        val scrollToUpdatesToken: Int
+        val scrollToUpdatesToken: Int,
+        val scrollToBundleRequest: BundleScrollRequest?
     )
 }

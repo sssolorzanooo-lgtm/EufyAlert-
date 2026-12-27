@@ -366,20 +366,30 @@ interface AlertBundleDao {
         DELETE FROM alert_bundles
         WHERE status != 'COLLECTING'
           AND updatedAtMillis < :cutoffMillis
+          AND updatedAtMillis >= :minUpdatedAtMillis
           AND extendUntilMillis <= :nowMillis
         """
     )
-    suspend fun deleteBundlesOlderThan(cutoffMillis: Long, nowMillis: Long): Int
+    suspend fun deleteBundlesOlderThan(
+        cutoffMillis: Long,
+        nowMillis: Long,
+        minUpdatedAtMillis: Long = 0L
+    ): Int
 
     @Query(
         """
         SELECT notificationId FROM alert_bundles
         WHERE status != 'COLLECTING'
           AND updatedAtMillis < :cutoffMillis
+          AND updatedAtMillis >= :minUpdatedAtMillis
           AND extendUntilMillis <= :nowMillis
         """
     )
-    suspend fun getNotificationIdsOlderThan(cutoffMillis: Long, nowMillis: Long): List<Int>
+    suspend fun getNotificationIdsOlderThan(
+        cutoffMillis: Long,
+        nowMillis: Long,
+        minUpdatedAtMillis: Long = 0L
+    ): List<Int>
 }
 
 @Dao
@@ -398,6 +408,12 @@ interface CameraEventDao {
 
     @Query("SELECT * FROM camera_events WHERE sourceKey = :sourceKey ORDER BY capturedAtMillis DESC LIMIT 1")
     suspend fun findBySourceKey(sourceKey: String): CameraEventEntity?
+
+    @Query("SELECT * FROM camera_events WHERE sourceKey = :sourceKey ORDER BY capturedAtMillis DESC LIMIT 20")
+    suspend fun findEventsBySourceKey(sourceKey: String): List<CameraEventEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM camera_events WHERE sourceKey = :sourceKey AND lastPostTimeMillis = :postTimeMillis)")
+    suspend fun existsBySourceKeyAndPostTime(sourceKey: String, postTimeMillis: Long): Boolean
 
     @Query(
         """

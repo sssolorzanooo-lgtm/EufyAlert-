@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
+        viewModel.requestListenerRebindOnAppOpen()
         handleNotificationIntent(intent)
 
         setContent {
@@ -313,6 +314,8 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             ringerIconKey = state.preferences.ringerIconKey,
                             expandedDayKeys = state.expandedDayKeys,
                             onToggleDayExpanded = viewModel::toggleDayExpanded,
+                            scrollToBundleRequest = state.scrollToBundleRequest,
+                            onConsumeScrollToBundle = viewModel::consumeScrollToBundleRequest,
                             modifier = contentModifier
                         )
                         AppTab.SIMULATE -> SimulateScreen(

@@ -1,15 +1,30 @@
 package com.example.notifications
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationManagerCompat
 
 object NotificationAccessHelper {
+    internal var rebindInvoker: (ComponentName) -> Unit = { component ->
+        NotificationListenerService.requestRebind(component)
+    }
+
     fun isNotificationAccessEnabled(context: Context): Boolean {
         return runCatching {
             NotificationManagerCompat.getEnabledListenerPackages(context)
                 .contains(context.packageName)
+        }.getOrDefault(false)
+    }
+
+    fun requestListenerRebind(context: Context): Boolean {
+        if (!isNotificationAccessEnabled(context)) return false
+        return runCatching {
+            val component = ComponentName(context, AlertFoldNotificationListener::class.java)
+            rebindInvoker(component)
+            true
         }.getOrDefault(false)
     }
 
