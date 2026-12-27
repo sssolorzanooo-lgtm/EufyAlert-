@@ -263,6 +263,46 @@ interface AlertBundleDao {
     @Query(
         """
         UPDATE alert_bundles
+        SET statusReason = :reason,
+            statusReasonAtMillis = :reasonAtMillis
+        WHERE notificationId = :notificationId AND status != 'DISMISSED'
+        """
+    )
+    suspend fun setStatusReasonByNotificationId(
+        notificationId: Int,
+        reason: String,
+        reasonAtMillis: Long
+    )
+
+    @Query("UPDATE alert_bundles SET hasPostedNotification = 1 WHERE id = :bundleId")
+    suspend fun markPosted(bundleId: String)
+
+    @Query(
+        """
+        SELECT * FROM alert_bundles
+        WHERE ruleId = :ruleId
+          AND EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        ORDER BY updatedAtMillis DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestRealBundle(ruleId: String): AlertBundleEntity?
+
+    @Query(
+        """
+        SELECT * FROM alert_bundles
+        WHERE ruleId = :ruleId
+          AND EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id)
+          AND NOT EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        ORDER BY updatedAtMillis DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestSimulatedBundle(ruleId: String): AlertBundleEntity?
+
+    @Query(
+        """
+        UPDATE alert_bundles
         SET status = 'DISMISSED',
             windowEndsAtMillis = 0,
             extendUntilMillis = 0,
@@ -387,7 +427,7 @@ interface CameraEventDao {
         AlertBundleEntity::class,
         CameraEventEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(AlertFoldConverters::class)
@@ -427,6 +467,12 @@ abstract class AlertFoldDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_bundles ADD COLUMN hasPostedNotification INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AlertFoldDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -434,7 +480,7 @@ abstract class AlertFoldDatabase : RoomDatabase() {
                     AlertFoldDatabase::class.java,
                     "alertfold.db"
                 )
-                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5, 6)
                     .build()
                     .also { INSTANCE = it }

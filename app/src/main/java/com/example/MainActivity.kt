@@ -334,6 +334,9 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onAddTriggerWord = viewModel::addBundleTriggerWord,
                             onRemoveTriggerWord = viewModel::removeBundleTriggerWord,
                             onResetTriggerWords = viewModel::resetBundleTriggerWords,
+                            onToggleDiagnosticLogging = viewModel::setDiagnosticLoggingEnabled,
+                            onClearDiagnosticLog = viewModel::clearDiagnosticLog,
+                            onDiagnosticLogCopied = viewModel::notifyDiagnosticLogCopied,
                             modifier = contentModifier
                         )
                     }

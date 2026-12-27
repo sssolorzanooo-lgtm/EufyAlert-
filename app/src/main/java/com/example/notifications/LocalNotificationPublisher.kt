@@ -266,6 +266,11 @@ class LocalNotificationPublisher(private val context: Context) {
         val blockReason = getBlockReason()
         if (blockReason != null) {
             Log.w(TAG, "Skipping system notification: $blockReason")
+            com.example.data.DiagnosticLogger.log(
+                context,
+                "POST_SKIP",
+                "bundle=${item.bundle.id} notifId=${(item.bundle.notificationId and 0x7FFFFFFF).coerceAtLeast(1000)} blocked=true"
+            )
             return false
         }
 
@@ -558,14 +563,29 @@ class LocalNotificationPublisher(private val context: Context) {
                 TAG,
                 "Posted single custom notification id=$safeNotifId mode=${plan.mode} totalEvents=${events.size} visibleOthers=${visibleOthers.size} overflow=${plan.overflowCount} silent=$silentUpdate"
             )
+            com.example.data.DiagnosticLogger.log(
+                context,
+                "POST",
+                "bundle=${bundle.id} notifId=$safeNotifId events=${events.size} silent=$silentUpdate mode=${plan.mode} fallback=false"
+            )
             true
         } catch (e: Exception) {
             Log.w(TAG, "Custom notification failed; retrying BigPictureStyle fallback", e)
             try {
                 manager.notify(safeNotifId, fallbackBuilder.build())
+                com.example.data.DiagnosticLogger.log(
+                    context,
+                    "POST",
+                    "bundle=${bundle.id} notifId=$safeNotifId events=${events.size} silent=$silentUpdate mode=fallback fallback=true"
+                )
                 true
             } catch (fallbackErr: Exception) {
                 Log.e(TAG, "Failed posting notification id=$safeNotifId", fallbackErr)
+                com.example.data.DiagnosticLogger.log(
+                    context,
+                    "POST_FAIL",
+                    "bundle=${bundle.id} notifId=$safeNotifId silent=$silentUpdate"
+                )
                 false
             }
         }
@@ -578,6 +598,11 @@ class LocalNotificationPublisher(private val context: Context) {
             systemManager.activeNotifications.forEach { sbn ->
                 if (sbn.notification.group == groupKey && sbn.id != keepId) {
                     systemManager.cancel(sbn.tag, sbn.id)
+                    com.example.data.DiagnosticLogger.log(
+                        context,
+                        "CANCEL",
+                        "notifId=${sbn.id} source=legacy_group"
+                    )
                 }
             }
         }
@@ -596,12 +621,22 @@ class LocalNotificationPublisher(private val context: Context) {
                     systemManager.activeNotifications.forEach { sbn ->
                         if (sbn.notification.group == groupKey) {
                             systemManager.cancel(sbn.tag, sbn.id)
+                            com.example.data.DiagnosticLogger.log(
+                                context,
+                                "CANCEL",
+                                "notifId=${sbn.id} source=bundle_legacy_group"
+                            )
                         }
                     }
                     return@runCatching
                 }
             }
             NotificationManagerCompat.from(context).cancel(safeNotifId)
+            com.example.data.DiagnosticLogger.log(
+                context,
+                "CANCEL",
+                "notifId=$safeNotifId source=bundle"
+            )
         }
     }
 

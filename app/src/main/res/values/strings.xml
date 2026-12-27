@@ -74,6 +74,14 @@
     <string name="settings_disclaimer_title">Local Listener Disclaimer</string>
     <string name="settings_save_thumbnail_title">Save Thumbnail</string>
     <string name="settings_save_thumbnail_subtitle">Documents/EufyAlert/Thumbnails</string>
+    <string name="settings_save_thumbnail_description">Helps you recover alert snapshots if a camera or its storage is stolen or damaged. These may be useful for police or insurance. Only images received in notifications are saved, not video. Export important images to keep a separate copy, since auto-delete may remove them from the app.</string>
+    <string name="settings_diagnostics_title">Diagnostics</string>
+    <string name="settings_diagnostics_toggle_title">Diagnostic logging</string>
+    <string name="settings_diagnostics_toggle_subtitle">Off by default. Records only while on (latest 500 entries) — never logs images or alert text.</string>
+    <string name="settings_diagnostics_view">View</string>
+    <string name="settings_diagnostics_copy">Copy</string>
+    <string name="settings_diagnostics_clear">Clear log</string>
+    <string name="settings_diagnostics_empty">No diagnostic log entries yet.</string>
     <string name="save_thumbnail_dialog_title">Save Bundle Thumbnails</string>
     <string name="save_thumbnail_dialog_subtitle">Saved at original resolution and aspect ratio in Documents/EufyAlert/Thumbnails.</string>
     <string name="save_thumbnail_empty_title">No cached thumbnails yet</string>

@@ -12,7 +12,8 @@ data class LiveCaptureResult(
     val isUpdate: Boolean,
     val wasExtended: Boolean = false,
     val isSwiped: Boolean = false,
-    val unswipedByNewAlert: Boolean = false
+    val unswipedByNewAlert: Boolean = false,
+    val newBundleReason: String = ""
 )
 
 /**
@@ -546,6 +547,7 @@ class AlertBundlerRepository(
         }
         val extendAnchorMillis = maxOf(existingLastEventAt, postedAtMillis)
 
+        var newBundleReason = ""
         val bundle = when {
             openBundle != null -> {
                 openBundle.copy(
@@ -565,6 +567,27 @@ class AlertBundlerRepository(
                 ).also { bundleDao.upsertBundle(it) }
             }
             else -> {
+                val previousBundle = if (isRealNotification) {
+                    bundleDao.findLatestRealBundle(rule.id)
+                } else {
+                    bundleDao.findLatestSimulatedBundle(rule.id)
+                }
+                newBundleReason = when {
+                    previousBundle == null -> "no_previous_bundle rule=${rule.id}"
+                    previousBundle.status == BundleStatus.DISMISSED ->
+                        "previous_dismissed prev=${previousBundle.id} rule=${rule.id}"
+                    previousBundle.status == BundleStatus.COLLECTING -> {
+                        val prevEvents = bundleDao.getBundleWithEvents(previousBundle.id)?.events.orEmpty()
+                        val prevLastAt = prevEvents.maxOfOrNull { it.capturedAtMillis }
+                            ?: previousBundle.windowEndsAtMillis
+                        val followupEnd = prevLastAt + extendDurationMs
+                        "expired_collecting_past_followup prev=${previousBundle.id} winDeltaMs=${postedAtMillis - previousBundle.windowEndsAtMillis} fuDeltaMs=${postedAtMillis - followupEnd}"
+                    }
+                    previousBundle.status == BundleStatus.READY && previousBundle.extendUntilMillis <= postedAtMillis ->
+                        "followup_window_ended prev=${previousBundle.id} fuDeltaMs=${postedAtMillis - previousBundle.extendUntilMillis}"
+                    else ->
+                        "no_matching_open_bundle prev=${previousBundle.id} status=${previousBundle.status.name} rule=${rule.id}"
+                }
                 val newId = "bundle_${UUID.randomUUID().toString().take(8)}"
                 AlertBundleEntity(
                     id = newId,
@@ -586,7 +609,8 @@ class AlertBundlerRepository(
                     extendUntilMillis = 0L,
                     isSwiped = false,
                     statusReason = "",
-                    statusReasonAtMillis = 0L
+                    statusReasonAtMillis = 0L,
+                    hasPostedNotification = false
                 ).also { bundleDao.upsertBundle(it) }
             }
         }
@@ -648,7 +672,8 @@ class AlertBundlerRepository(
             isUpdate = false,
             wasExtended = wasExtended,
             isSwiped = finalBundle.bundle.isSwiped,
-            unswipedByNewAlert = wasTargetSwiped
+            unswipedByNewAlert = wasTargetSwiped,
+            newBundleReason = newBundleReason
         )
     }
 
@@ -870,6 +895,26 @@ class AlertBundlerRepository(
             reasonAtMillis = reasonAtMillis
         )
         return ids
+    }
+
+    suspend fun recordSystemRemovalReasonByNotificationId(
+        notificationId: Int,
+        reasonCode: Int,
+        reasonAtMillis: Long = System.currentTimeMillis()
+    ): List<String> {
+        if (notificationId == 0) return emptyList()
+        val ids = bundleDao.getActiveBundleIdsByNotificationId(notificationId)
+        if (ids.isEmpty()) return emptyList()
+        bundleDao.setStatusReasonByNotificationId(
+            notificationId = notificationId,
+            reason = BundleReasons.removedBySystemOrOtherApp(reasonCode),
+            reasonAtMillis = reasonAtMillis
+        )
+        return ids
+    }
+
+    suspend fun markBundlePosted(bundleId: String) {
+        bundleDao.markPosted(bundleId)
     }
 
     suspend fun closeExtendWindowForNotificationId(notificationId: Int): List<String> {

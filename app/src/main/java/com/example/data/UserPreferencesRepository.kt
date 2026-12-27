@@ -29,7 +29,8 @@ data class UserPreferences(
     val showNotifOverflowLink: Boolean = true,
     val compactGridLargeBundles: Boolean = false,
     val hasCompletedInitialSetup: Boolean = false,
-    val bundleTriggerWords: List<String> = EufyNotificationFilter.DEFAULT_TRIGGER_WORDS
+    val bundleTriggerWords: List<String> = EufyNotificationFilter.DEFAULT_TRIGGER_WORDS,
+    val diagnosticLoggingEnabled: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -46,6 +47,7 @@ class UserPreferencesRepository(private val context: Context) {
         val COMPACT_GRID_LARGE_BUNDLES = booleanPreferencesKey("compact_grid_large_bundles")
         val HAS_COMPLETED_INITIAL_SETUP = booleanPreferencesKey("has_completed_initial_setup")
         val BUNDLE_TRIGGER_WORDS = stringPreferencesKey("bundle_trigger_words")
+        val DIAGNOSTIC_LOGGING_ENABLED = booleanPreferencesKey("diagnostic_logging_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.alertFoldDataStore.data.map { prefs ->
@@ -68,7 +70,8 @@ class UserPreferencesRepository(private val context: Context) {
             showNotifOverflowLink = prefs[Keys.SHOW_NOTIF_OVERFLOW_LINK] ?: true,
             compactGridLargeBundles = prefs[Keys.COMPACT_GRID_LARGE_BUNDLES] ?: false,
             hasCompletedInitialSetup = prefs[Keys.HAS_COMPLETED_INITIAL_SETUP] ?: false,
-            bundleTriggerWords = triggerWords
+            bundleTriggerWords = triggerWords,
+            diagnosticLoggingEnabled = prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false
         )
     }
 
@@ -136,6 +139,13 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setDiagnosticLoggingEnabled(enabled: Boolean) {
+        DiagnosticLogger.setEnabled(context, enabled)
+        context.alertFoldDataStore.edit {
+            it[Keys.DIAGNOSTIC_LOGGING_ENABLED] = enabled
+        }
+    }
+
     suspend fun restorePreferences(prefs: UserPreferences) {
         context.alertFoldDataStore.edit { store ->
             store[Keys.DEFAULT_WINDOW_SECONDS] = prefs.defaultWindowSeconds.coerceAtLeast(1)
@@ -153,7 +163,9 @@ class UserPreferencesRepository(private val context: Context) {
             store[Keys.BUNDLE_TRIGGER_WORDS] = encodeTriggerWords(
                 EufyNotificationFilter.normalizeTriggerWords(prefs.bundleTriggerWords)
             )
+            store[Keys.DIAGNOSTIC_LOGGING_ENABLED] = prefs.diagnosticLoggingEnabled
         }
+        DiagnosticLogger.setEnabled(context, prefs.diagnosticLoggingEnabled)
     }
 
     companion object {

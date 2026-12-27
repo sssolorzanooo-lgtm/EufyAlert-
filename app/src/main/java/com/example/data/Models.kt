@@ -62,6 +62,9 @@ object BundleReasons {
     const val CLEARED_ALL = "Cleared with Clear all"
     const val FOLLOW_UP_WINDOW_ENDED = "Follow-up window ended"
     const val DISMISSED_IN_APP = "Dismissed in app"
+
+    fun removedBySystemOrOtherApp(reason: Int): String =
+        "Removed by system or another app (reason $reason)"
 }
 
 @Entity(
@@ -91,7 +94,8 @@ data class AlertBundleEntity(
     val extendUntilMillis: Long = 0L,
     val isSwiped: Boolean = false,
     val statusReason: String = "",
-    val statusReasonAtMillis: Long = 0L
+    val statusReasonAtMillis: Long = 0L,
+    val hasPostedNotification: Boolean = false
 ) {
     /**
      * Resolves the display reason and timestamp for the Bundles tab.

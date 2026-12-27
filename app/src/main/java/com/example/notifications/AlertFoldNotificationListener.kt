@@ -18,6 +18,7 @@ import com.example.data.AppRuleEntity
 import com.example.data.BundleReasons
 import com.example.data.BundleStatus
 import com.example.data.CameraEventEntity
+import com.example.data.DiagnosticLogger
 import com.example.data.ImageUtils
 import com.example.data.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
@@ -576,20 +577,36 @@ class AlertFoldNotificationListener : NotificationListenerService() {
     private fun handleNotificationRemoved(sbn: StatusBarNotification?, reason: Int) {
         val statusBarNotif = sbn ?: return
         val key = statusBarNotif.key
+        val removedAtMillis = System.currentTimeMillis()
+        val isOwnPackage = statusBarNotif.packageName == applicationContext.packageName
 
-        // If the user swiped away (or cleared all) our own summary notification, persist the
-        // swiped state WITHOUT closing the bundle or its windows. A genuinely new alert within
-        // the window will join and repost loudly; finalize/restart/rerank/thumbnail updates will not.
-        if (statusBarNotif.packageName == applicationContext.packageName) {
+        DiagnosticLogger.log(
+            applicationContext,
+            "REMOVAL",
+            if (isOwnPackage) {
+                "pkg=self notifId=${statusBarNotif.id} reason=$reason (${DiagnosticLogger.removalReasonName(reason)})"
+            } else {
+                "pkg=other reason=$reason (${DiagnosticLogger.removalReasonName(reason)})"
+            },
+            timestampMillis = removedAtMillis
+        )
+
+        if (isOwnPackage) {
+            val notifId = statusBarNotif.id
+            val isOwnCancel = reason == REASON_APP_CANCEL ||
+                reason == REASON_APP_CANCEL_ALL ||
+                reason == REASON_LISTENER_CANCEL ||
+                reason == REASON_LISTENER_CANCEL_ALL
+            if (reason < 0 || isOwnCancel) {
+                return
+            }
             val isUserDismiss = reason == REASON_CANCEL || reason == REASON_CANCEL_ALL
             if (isUserDismiss) {
-                val notifId = statusBarNotif.id
                 val swipeReason = if (reason == REASON_CANCEL_ALL) {
                     BundleReasons.CLEARED_ALL
                 } else {
                     BundleReasons.SWIPED_AWAY
                 }
-                val removedAtMillis = System.currentTimeMillis()
                 serviceScope.launch {
                     val swipedIds = bundleMutex.withLock {
                         repository.markBundleSwipedByNotificationId(
@@ -602,6 +619,19 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                         postedBundleIds.remove(id)
                     }
                     Log.i(TAG, "User dismissed summary notifId=$notifId (reason=$reason, label=$swipeReason); kept windows open for bundles=$swipedIds.")
+                }
+            } else {
+                // Removed by system or another app: record reason and time (even with diagnostic logging off)
+                // without changing bundle windows or swiped state.
+                serviceScope.launch {
+                    val affectedIds = bundleMutex.withLock {
+                        repository.recordSystemRemovalReasonByNotificationId(
+                            notificationId = notifId,
+                            reasonCode = reason,
+                            reasonAtMillis = removedAtMillis
+                        )
+                    }
+                    Log.i(TAG, "Summary notifId=$notifId removed by system/other app (reason=$reason); recorded on bundles=$affectedIds.")
                 }
             }
             return
@@ -676,6 +706,14 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             captureCoordinator.removeIfSame(sourceKey, pendingToRemove)
         }
 
+        if (captureResult.newBundleReason.isNotBlank()) {
+            DiagnosticLogger.log(
+                applicationContext,
+                "NEW_BUNDLE",
+                "bundle=${updatedBundle.bundle.id} ${captureResult.newBundleReason}"
+            )
+        }
+
         Log.i(
             TAG,
             "Captured alert eventId=${captureResult.eventId} isUpdate=${captureResult.isUpdate} extended=${captureResult.wasExtended} swiped=${captureResult.isSwiped} unswiped=${captureResult.unswipedByNewAlert} key=$sourceKey bundle=${updatedBundle.bundle.id} count=${updatedBundle.events.size} windowEnds=${updatedBundle.bundle.windowEndsAtMillis} extendUntil=${updatedBundle.bundle.extendUntilMillis}"
@@ -684,12 +722,13 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         // Publish/update the summarized notification IMMEDIATELY once minEventsToBundle (default 2+)
         // alerts have settled in this bundle, and only dismiss original notifications AFTER the
         // summary notification is confirmed posted to the drawer.
-        // A genuinely new alert joining a swiped bundle reposts with pop-up and sound; other
-        // follow-up updates remain silent (and swiped bundles suppress updates/thumbnail backfills).
+        // Only the first post of a bundle or a genuinely new alert reposting a swiped bundle may
+        // pop up or sound; all other updates stay silent.
         val shouldRepostLoud = captureResult.unswipedByNewAlert
+        val alreadyPosted = updatedBundle.bundle.hasPostedNotification
         maybePublishAndDismiss(
             bundleId = updatedBundle.bundle.id,
-            forceSilentUpdate = captureResult.wasExtended && !shouldRepostLoud,
+            forceSilentUpdate = alreadyPosted && !shouldRepostLoud,
             forceLoudAlert = shouldRepostLoud
         )
 
@@ -716,9 +755,9 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         }
         val openBundles = runCatching { repository.getCollectingBundlesSnapshot() }.getOrDefault(emptyList())
         openBundles.forEach { item ->
-            // If an open non-swiped bundle already reached the threshold while the service restarted, post it now.
+            // Service restart reposts must always be silent (and swiped bundles never repost).
             if (!item.bundle.isSwiped) {
-                maybePublishAndDismiss(item.bundle.id)
+                maybePublishAndDismiss(item.bundle.id, forceSilentUpdate = true)
             }
             ensureWindowFinalizerScheduled(
                 bundleId = item.bundle.id,
@@ -806,7 +845,7 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             postedBundleIds.add(bundleId)
             false
         } else {
-            !postedBundleIds.add(bundleId) || forceSilentUpdate
+            !postedBundleIds.add(bundleId) || forceSilentUpdate || current.bundle.hasPostedNotification
         }
         val posted = notificationPublisher.publishBundleNotification(
             item = current,
@@ -822,6 +861,11 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 "Bundle $bundleId summary was NOT posted (${notificationPublisher.getBlockReason() ?: "unknown"}); keeping original notification(s) visible."
             )
             return
+        }
+        if (!current.bundle.hasPostedNotification) {
+            bundleMutex.withLock {
+                repository.markBundlePosted(bundleId)
+            }
         }
 
         if (prefs.autoDismissOriginals) {
@@ -845,7 +889,10 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         } ?: return
 
         if (!finalized.bundle.isSwiped) {
-            maybePublishAndDismiss(finalized.bundle.id)
+            maybePublishAndDismiss(
+                bundleId = finalized.bundle.id,
+                forceSilentUpdate = finalized.bundle.hasPostedNotification
+            )
         }
         postedBundleIds.remove(bundleId)
     }
@@ -878,6 +925,7 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             selfDismissedAtMillis[key] = now
             runCatching {
                 cancelNotification(key)
+                DiagnosticLogger.log(applicationContext, "CANCEL", "source=original_alert")
             }.onFailure { err ->
                 Log.w(TAG, "Could not dismiss original notification key=$key", err)
             }

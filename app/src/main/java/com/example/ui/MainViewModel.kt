@@ -14,6 +14,7 @@ import com.example.data.CachedThumbnailItem
 import com.example.data.CameraEventEntity
 import com.example.data.CameraPriorityEntity
 import com.example.data.DeviceBackupManager
+import com.example.data.DiagnosticLogger
 import com.example.data.ImageUtils
 import com.example.data.RestoreResult
 import com.example.data.ThumbnailExportManager
@@ -176,7 +177,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
-            val retentionDays = prefsRepository.preferences.first().autoDeleteDays
+            val initialPrefs = prefsRepository.preferences.first()
+            DiagnosticLogger.setEnabled(getApplication(), initialPrefs.diagnosticLoggingEnabled)
+            val retentionDays = initialPrefs.autoDeleteDays
             _isPreferencesLoaded.value = true
             pruneExpiredBundlesInternal(retentionDays, notifyUser = false)
         }
@@ -336,12 +339,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val rule = repository.getRule(updated.bundle.ruleId)
             val prefs = uiState.value.preferences
             if (!updated.bundle.isSwiped && rule?.autoNotify == true && prefs.autoNotifyEnabled) {
-                notificationPublisher.publishBundleNotification(
+                val posted = notificationPublisher.publishBundleNotification(
                     item = updated,
+                    silentUpdate = true,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
                     compactGridLargeBundles = prefs.compactGridLargeBundles
                 )
+                if (posted) {
+                    repository.markBundlePosted(bundleId)
+                }
             }
         }
     }
@@ -358,11 +365,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else if (rule?.autoNotify == true && prefs.autoNotifyEnabled) {
                     val posted = notificationPublisher.publishBundleNotification(
                         item = updated,
+                        silentUpdate = true,
                         maxOtherRows = prefs.maxShadeExtraRows,
                         showOverflowLink = prefs.showNotifOverflowLink,
                         compactGridLargeBundles = prefs.compactGridLargeBundles
                     )
                     if (posted) {
+                        repository.markBundlePosted(bundleId)
                         if (prefs.autoDismissOriginals) {
                             com.example.notifications.AlertFoldNotificationListener.dismissOriginalsIfConnected(
                                 com.example.notifications.buildDismissTargets(updated.events)
@@ -558,14 +567,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 baseMessage
             }
             _toasts.tryEmit(UiToast.Info(finalMessage))
-            if (rule.autoNotify && prefs.autoNotifyEnabled) {
-                notificationPublisher.publishBundleNotification(
+            if (!bundle.bundle.isSwiped && rule.autoNotify && prefs.autoNotifyEnabled) {
+                val posted = notificationPublisher.publishBundleNotification(
                     item = bundle,
-                    silentUpdate = wasStacked,
+                    silentUpdate = wasStacked || bundle.bundle.hasPostedNotification,
                     maxOtherRows = prefs.maxShadeExtraRows,
                     showOverflowLink = prefs.showNotifOverflowLink,
                     compactGridLargeBundles = prefs.compactGridLargeBundles
                 )
+                if (posted) {
+                    repository.markBundlePosted(bundle.bundle.id)
+                }
             }
         }
     }
@@ -692,6 +704,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val prefs = uiState.value.preferences
             val posted = notificationPublisher.publishBundleNotification(
                 item = sample,
+                silentUpdate = true,
                 maxOtherRows = prefs.maxShadeExtraRows,
                 showOverflowLink = prefs.showNotifOverflowLink,
                 compactGridLargeBundles = prefs.compactGridLargeBundles
@@ -759,6 +772,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             _toasts.tryEmit(UiToast.Info("Dismissed bundle history cleared."))
         }
+    }
+
+    fun setDiagnosticLoggingEnabled(enabled: Boolean) {
+        DiagnosticLogger.setEnabled(getApplication(), enabled)
+        viewModelScope.launch {
+            prefsRepository.setDiagnosticLoggingEnabled(enabled)
+        }
+    }
+
+    fun clearDiagnosticLog() {
+        DiagnosticLogger.clear(getApplication())
+        _toasts.tryEmit(UiToast.Info("Diagnostic log cleared."))
+    }
+
+    fun notifyDiagnosticLogCopied(hasEntries: Boolean) {
+        _toasts.tryEmit(
+            UiToast.Info(
+                if (hasEntries) "Copied diagnostic log." else "Diagnostic log is empty."
+            )
+        )
     }
 
     fun openSaveThumbnailsSheet() {
