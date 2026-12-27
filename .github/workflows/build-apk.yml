@@ -54,11 +54,17 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
+      - name: Rename APK
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          NAME="EufyAlert-v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/${NAME}.apk"
+          echo "APK_NAME=${NAME}" >> "$GITHUB_ENV"
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EufyAlert-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ env.APK_NAME }}
+          path: app/build/outputs/apk/debug/${{ env.APK_NAME }}.apk
           if-no-files-found: error
           retention-days: 30
-  
