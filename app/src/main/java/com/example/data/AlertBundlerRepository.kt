@@ -27,7 +27,10 @@ object AlertUpdateMatcher {
     private val whitespaceRegex = Regex("\\s+")
 
     fun updateWindowForSettle(settleSeconds: Int): Long =
-        ((settleSeconds.coerceIn(1, 15) * 1000L) + 5_000L).coerceAtLeast(DEFAULT_UPDATE_WINDOW_MS)
+        ((settleSeconds.coerceIn(
+            UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+            UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+        ) * 1000L) + 5_000L).coerceAtLeast(DEFAULT_UPDATE_WINDOW_MS)
 
     private fun normalize(value: String): String =
         value.trim().lowercase(Locale.ROOT).replace(whitespaceRegex, " ")

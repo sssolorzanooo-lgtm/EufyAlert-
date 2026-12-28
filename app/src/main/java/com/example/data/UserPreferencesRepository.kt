@@ -21,7 +21,7 @@ data class UserPreferences(
     val defaultWindowSeconds: Int = 60,
     val autoNotifyEnabled: Boolean = true,
     val hasRequestedNotificationPermission: Boolean = false,
-    val thumbnailSettleSeconds: Int = 14,
+    val thumbnailSettleSeconds: Int = DEFAULT_THUMBNAIL_SETTLE_SECONDS,
     val autoDismissOriginals: Boolean = true,
     val continueBundleWindowSeconds: Int = 180,
     val autoDeleteDays: Int = DEFAULT_AUTO_DELETE_DAYS,
@@ -38,6 +38,9 @@ data class UserPreferences(
 ) {
     companion object {
         const val DEFAULT_AUTO_DELETE_DAYS = 7
+        const val MIN_THUMBNAIL_SETTLE_SECONDS = 2
+        const val MAX_THUMBNAIL_SETTLE_SECONDS = 180
+        const val DEFAULT_THUMBNAIL_SETTLE_SECONDS = 45
     }
 }
 
@@ -73,7 +76,12 @@ class UserPreferencesRepository(private val context: Context) {
             defaultWindowSeconds = prefs[Keys.DEFAULT_WINDOW_SECONDS] ?: 60,
             autoNotifyEnabled = prefs[Keys.AUTO_NOTIFY_ENABLED] ?: true,
             hasRequestedNotificationPermission = prefs[Keys.HAS_REQUESTED_NOTIF_PERM] ?: false,
-            thumbnailSettleSeconds = prefs[Keys.THUMBNAIL_SETTLE_SECONDS] ?: 14,
+            thumbnailSettleSeconds = (prefs[Keys.THUMBNAIL_SETTLE_SECONDS]
+                ?: UserPreferences.DEFAULT_THUMBNAIL_SETTLE_SECONDS)
+                .coerceIn(
+                    UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+                    UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+                ),
             autoDismissOriginals = prefs[Keys.AUTO_DISMISS_ORIGINALS] ?: true,
             continueBundleWindowSeconds = (prefs[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] ?: 180)
                 .coerceIn(60, 600),
@@ -104,7 +112,11 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setThumbnailSettleSeconds(seconds: Int) {
-        context.alertFoldDataStore.edit { it[Keys.THUMBNAIL_SETTLE_SECONDS] = seconds }
+        val clamped = seconds.coerceIn(
+            UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+            UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+        )
+        context.alertFoldDataStore.edit { it[Keys.THUMBNAIL_SETTLE_SECONDS] = clamped }
     }
 
     suspend fun setAutoDismissOriginals(enabled: Boolean) {
@@ -207,7 +219,10 @@ class UserPreferencesRepository(private val context: Context) {
             store[Keys.DEFAULT_WINDOW_SECONDS] = prefs.defaultWindowSeconds.coerceAtLeast(1)
             store[Keys.AUTO_NOTIFY_ENABLED] = prefs.autoNotifyEnabled
             store[Keys.HAS_REQUESTED_NOTIF_PERM] = prefs.hasRequestedNotificationPermission
-            store[Keys.THUMBNAIL_SETTLE_SECONDS] = prefs.thumbnailSettleSeconds.coerceIn(1, 30)
+            store[Keys.THUMBNAIL_SETTLE_SECONDS] = prefs.thumbnailSettleSeconds.coerceIn(
+                UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+                UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+            )
             store[Keys.AUTO_DISMISS_ORIGINALS] = prefs.autoDismissOriginals
             val snappedContinue = ((prefs.continueBundleWindowSeconds.coerceIn(60, 600) + 15) / 30) * 30
             store[Keys.CONTINUE_BUNDLE_WINDOW_SECONDS] = snappedContinue.coerceIn(60, 600)

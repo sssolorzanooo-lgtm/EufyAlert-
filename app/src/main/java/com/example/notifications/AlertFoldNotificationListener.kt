@@ -43,7 +43,10 @@ private const val PENDING_WAIT_POLL_MS = 500L
 private const val PENDING_WAIT_MARGIN_MS = 2_000L
 
 internal fun pendingSettleMaxWaitMs(settleSeconds: Int): Long =
-    (settleSeconds.coerceIn(1, 15) * 1000L) + PENDING_WAIT_MARGIN_MS
+    (settleSeconds.coerceIn(
+        com.example.data.UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+        com.example.data.UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+    ) * 1000L) + PENDING_WAIT_MARGIN_MS
 
 internal fun pendingSettleMaxWaitLoops(
     settleSeconds: Int,
@@ -59,7 +62,10 @@ internal fun remainingSettleWaitMs(
     settleSeconds: Int,
     nowMillis: Long
 ): Long {
-    val deadlineMillis = settleStartedAtMillis + (settleSeconds.coerceIn(1, 15) * 1000L)
+    val deadlineMillis = settleStartedAtMillis + (settleSeconds.coerceIn(
+        com.example.data.UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+        com.example.data.UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+    ) * 1000L)
     return (deadlineMillis - nowMillis).coerceAtLeast(0L)
 }
 

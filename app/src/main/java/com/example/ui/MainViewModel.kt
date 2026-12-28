@@ -956,9 +956,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setThumbnailSettleSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(
+            com.example.data.UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+            com.example.data.UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+        )
         viewModelScope.launch {
-            prefsRepository.setThumbnailSettleSeconds(seconds)
-            _toasts.tryEmit(UiToast.Info("Thumbnail settle wait set to up to ${seconds}s."))
+            prefsRepository.setThumbnailSettleSeconds(clamped)
+            _toasts.tryEmit(UiToast.Info("Thumbnail settle wait set to up to ${clamped}s."))
         }
     }
 

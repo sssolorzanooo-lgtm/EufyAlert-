@@ -4,10 +4,14 @@ import android.app.Application
 import android.os.Looper
 import android.os.PowerManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.UserPreferences
 import com.example.ui.AppTab
@@ -20,6 +24,7 @@ import com.example.ui.theme.EufyAlertTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.example.updates.AppReleaseInfo
 import com.example.updates.AppUpdateStatus
@@ -238,7 +243,10 @@ class SettingsReorganizationTest {
         composeTestRule.onNodeWithTag("settings_section_header_bundling").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("continue_window_slider").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settle_delay_14s").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settle_delay_value").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settle_delay_minus").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settle_delay_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settle_delay_plus").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_trigger_words_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_section_header_bundling").performClick()
 
@@ -344,5 +352,160 @@ class SettingsReorganizationTest {
         } finally {
             collectorJob.cancel()
         }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w411dp-h1400dp-xxhdpi")
+    fun `thumbnail settle wait field and steppers adjust from 2 to 180 seconds with default 45`() = kotlinx.coroutines.runBlocking {
+        assertEquals(45, UserPreferences().thumbnailSettleSeconds)
+        assertEquals(2, UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS)
+        assertEquals(180, UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS)
+        assertEquals(185_000L, com.example.data.AlertUpdateMatcher.updateWindowForSettle(180))
+
+        val reportedValues = mutableListOf<Int>()
+        val currentSec = androidx.compose.runtime.mutableIntStateOf(45)
+
+        composeTestRule.setContent {
+            EufyAlertTheme {
+                com.example.ui.screens.SettingsScreen(
+                    hasNotificationPermission = true,
+                    hasNotificationAccess = true,
+                    preferences = UserPreferences(thumbnailSettleSeconds = currentSec.intValue),
+                    dismissedCount = 0,
+                    onPermissionResult = {},
+                    onOpenNotificationAccess = {},
+                    onToggleAutoNotify = {},
+                    onToggleAutoDismissOriginals = {},
+                    onSelectSettleDelay = {
+                        reportedValues.add(it)
+                        currentSec.intValue = it
+                    },
+                    onSelectDefaultWindow = {},
+                    onChangeContinueWindow = {},
+                    onSelectAutoDeleteDays = {},
+                    onChangeMaxShadeRows = {},
+                    onToggleOverflowLink = {},
+                    onToggleCompactGrid = {},
+                    onAddTriggerWord = {},
+                    onRemoveTriggerWord = {},
+                    onResetTriggerWords = {},
+                    onToggleDiagnosticLogging = {},
+                    onSelectRingerIcon = {},
+                    onOpenSaveThumbnails = {},
+                    onBackupDevices = {},
+                    onRestoreDevices = {},
+                    onSendShadePreview = {},
+                    onClearDismissed = {},
+                    expandedSections = setOf(SettingsSection.BUNDLING)
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default 45s and +/- stepper sync.
+        composeTestRule.onNodeWithTag("settle_delay_value", useUnmergedTree = true)
+            .assertTextContains("45s", substring = false)
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .assertTextContains("45", substring = false)
+        composeTestRule.onNodeWithTag("settle_delay_plus").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(46, currentSec.intValue)
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .assertTextContains("46", substring = false)
+        composeTestRule.onNodeWithTag("settle_delay_minus").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(45, currentSec.intValue)
+
+        // Typing a valid value commits on Done.
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextClearance()
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextInput("90")
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performImeAction()
+        composeTestRule.waitForIdle()
+        assertEquals(90, currentSec.intValue)
+        composeTestRule.onNodeWithTag("settle_delay_value", useUnmergedTree = true)
+            .assertTextContains("90s", substring = false)
+
+        // Blank input reverts to current saved value without emitting a save.
+        val countBeforeBlank = reportedValues.size
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextClearance()
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performImeAction()
+        composeTestRule.waitForIdle()
+        assertEquals(90, currentSec.intValue)
+        assertEquals(countBeforeBlank, reportedValues.size)
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .assertTextContains("90", substring = false)
+
+        // Typing below min clamps to 2 on Done and disables minus.
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextClearance()
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextInput("1")
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performImeAction()
+        composeTestRule.waitForIdle()
+        assertEquals(2, currentSec.intValue)
+        composeTestRule.onNodeWithTag("settle_delay_value", useUnmergedTree = true)
+            .assertTextContains("2s", substring = false)
+        composeTestRule.onNodeWithTag("settle_delay_minus").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settle_delay_plus").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(3, currentSec.intValue)
+
+        // Typing above max clamps to 180 on Done and disables plus.
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextClearance()
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextInput("250")
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performImeAction()
+        composeTestRule.waitForIdle()
+        assertEquals(180, currentSec.intValue)
+        composeTestRule.onNodeWithTag("settle_delay_value", useUnmergedTree = true)
+            .assertTextContains("180s", substring = false)
+        composeTestRule.onNodeWithTag("settle_delay_plus").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settle_delay_minus").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(179, currentSec.intValue)
+
+        // Typing and losing focus (blur to another input) commits the new value.
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextClearance()
+        composeTestRule.onNodeWithTag("settle_delay_input")
+            .performTextInput("75")
+        composeTestRule.onNodeWithTag("trigger_words_input").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(75, currentSec.intValue)
+
+        // Persistence defaults to 45, preserves an already-saved 14s, and clamps to 2..180.
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repo = com.example.data.UserPreferencesRepository(app)
+        repo.clearAllForTest()
+        assertEquals(45, repo.preferences.first().thumbnailSettleSeconds)
+        repo.setThumbnailSettleSeconds(14)
+        assertEquals(14, repo.preferences.first().thumbnailSettleSeconds)
+        repo.setThumbnailSettleSeconds(1)
+        assertEquals(2, repo.preferences.first().thumbnailSettleSeconds)
+        repo.setThumbnailSettleSeconds(250)
+        assertEquals(180, repo.preferences.first().thumbnailSettleSeconds)
+        repo.clearAllForTest()
+
+        // Verify backup default is 45s when missing, preserves 14s when present, and clamps > 180.
+        val missingDecoded = com.example.data.DeviceBackupManager.decodeBackupJson(
+            """{"app":"EufyAlert","version":2,"devices":[],"preferences":{"defaultWindowSeconds":60}}"""
+        )
+        assertEquals(45, missingDecoded.preferences?.thumbnailSettleSeconds)
+        val existingDecoded = com.example.data.DeviceBackupManager.decodeBackupJson(
+            """{"app":"EufyAlert","version":2,"devices":[],"preferences":{"thumbnailSettleSeconds":14}}"""
+        )
+        assertEquals(14, existingDecoded.preferences?.thumbnailSettleSeconds)
+        val clampedDecoded = com.example.data.DeviceBackupManager.decodeBackupJson(
+            """{"app":"EufyAlert","version":2,"devices":[],"preferences":{"thumbnailSettleSeconds":250}}"""
+        )
+        assertEquals(180, clampedDecoded.preferences?.thumbnailSettleSeconds)
     }
 }

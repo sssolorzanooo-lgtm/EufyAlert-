@@ -75,16 +75,25 @@ class SettleCacheAndPartialSaveTest {
         assertEquals(12_000L, pendingSettleMaxWaitMs(10))
         assertEquals(14_000L, pendingSettleMaxWaitMs(12))
         assertEquals(16_000L, pendingSettleMaxWaitMs(14))
+        assertEquals(4_000L, pendingSettleMaxWaitMs(1))
+        assertEquals(32_000L, pendingSettleMaxWaitMs(30))
+        assertEquals(47_000L, pendingSettleMaxWaitMs(45))
+        assertEquals(182_000L, pendingSettleMaxWaitMs(180))
+        assertEquals(182_000L, pendingSettleMaxWaitMs(200))
 
         assertEquals(14, pendingSettleMaxWaitLoops(5))
         assertEquals(24, pendingSettleMaxWaitLoops(10))
         assertEquals(28, pendingSettleMaxWaitLoops(12))
         assertEquals(32, pendingSettleMaxWaitLoops(14))
+        assertEquals(64, pendingSettleMaxWaitLoops(30))
+        assertEquals(364, pendingSettleMaxWaitLoops(180))
 
         // Confirm longer presets exceed the old fixed ~8s (16 loop) cap
         assertTrue(pendingSettleMaxWaitLoops(10) > 16)
         assertTrue(pendingSettleMaxWaitLoops(12) > 16)
         assertTrue(pendingSettleMaxWaitLoops(14) > 16)
+        assertTrue(pendingSettleMaxWaitLoops(30) > 32)
+        assertTrue(pendingSettleMaxWaitLoops(180) > 64)
     }
 
     @Test
@@ -92,6 +101,11 @@ class SettleCacheAndPartialSaveTest {
         assertEquals(10_000L, remainingSettleWaitMs(1_000L, settleSeconds = 10, nowMillis = 1_000L))
         assertEquals(7_000L, remainingSettleWaitMs(1_000L, settleSeconds = 10, nowMillis = 4_000L))
         assertEquals(0L, remainingSettleWaitMs(1_000L, settleSeconds = 10, nowMillis = 12_000L))
+        assertEquals(30_000L, remainingSettleWaitMs(1_000L, settleSeconds = 30, nowMillis = 1_000L))
+        assertEquals(40_000L, remainingSettleWaitMs(1_000L, settleSeconds = 40, nowMillis = 1_000L))
+        assertEquals(180_000L, remainingSettleWaitMs(1_000L, settleSeconds = 180, nowMillis = 1_000L))
+        assertEquals(180_000L, remainingSettleWaitMs(1_000L, settleSeconds = 220, nowMillis = 1_000L))
+        assertEquals(2_000L, remainingSettleWaitMs(1_000L, settleSeconds = 1, nowMillis = 1_000L))
 
         val coordinator = PendingCaptureCoordinator<String>(
             scope = this,

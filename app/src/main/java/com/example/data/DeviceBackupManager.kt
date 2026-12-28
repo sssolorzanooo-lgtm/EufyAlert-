@@ -426,7 +426,13 @@ object DeviceBackupManager {
                 defaultWindowSeconds = p.optInt("defaultWindowSeconds", 60).coerceAtLeast(1),
                 autoNotifyEnabled = p.optBoolean("autoNotifyEnabled", true),
                 hasRequestedNotificationPermission = p.optBoolean("hasRequestedNotificationPermission", false),
-                thumbnailSettleSeconds = p.optInt("thumbnailSettleSeconds", 5).coerceIn(1, 30),
+                thumbnailSettleSeconds = p.optInt(
+                    "thumbnailSettleSeconds",
+                    UserPreferences.DEFAULT_THUMBNAIL_SETTLE_SECONDS
+                ).coerceIn(
+                    UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS,
+                    UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+                ),
                 autoDismissOriginals = p.optBoolean("autoDismissOriginals", true),
                 continueBundleWindowSeconds = p.optInt("continueBundleWindowSeconds", 180).coerceIn(60, 600),
                 autoDeleteDays = p.optInt("autoDeleteDays", 7).coerceAtLeast(0),

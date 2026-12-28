@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
@@ -47,19 +49,34 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -79,7 +96,6 @@ import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SteelBorder
 
 private val DEFAULT_WINDOW_PRESETS = listOf(15, 30, 45, 60, 120, 300)
-private val SETTLE_DELAY_PRESETS = listOf(2, 3, 5, 8, 10, 12, 14)
 private val AUTO_DELETE_DAY_PRESETS = listOf(1, 2, 3, 7, 14, 30, 0)
 
 @Composable
@@ -528,44 +544,203 @@ internal fun BundlingSectionContent(
     SettingsRowDivider()
 
     // Thumbnail settle wait
+    val minSettleSec = UserPreferences.MIN_THUMBNAIL_SETTLE_SECONDS
+    val maxSettleSec = UserPreferences.MAX_THUMBNAIL_SETTLE_SECONDS
+    val currentSettleSec = preferences.thumbnailSettleSeconds.coerceIn(minSettleSec, maxSettleSec)
+    var settleDraft by remember { mutableStateOf(currentSettleSec.toString()) }
+    var settleFieldHadFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(currentSettleSec) {
+        settleDraft = currentSettleSec.toString()
+    }
+
+    fun commitSettleDraft() {
+        val parsed = settleDraft.trim().toIntOrNull()
+        if (parsed == null) {
+            settleDraft = currentSettleSec.toString()
+            return
+        }
+        val clamped = parsed.coerceIn(minSettleSec, maxSettleSec)
+        settleDraft = clamped.toString()
+        if (clamped != currentSettleSec) {
+            onSelectSettleDelay(clamped)
+        }
+    }
+
+    val latestCommitSettleDraft by rememberUpdatedState(newValue = ::commitSettleDraft)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (settleFieldHadFocus) {
+                settleFieldHadFocus = false
+                latestCommitSettleDraft()
+            }
+        }
+    }
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp)
     ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Thumbnail settle wait",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                color = AmberContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.border(
+                    1.dp,
+                    SignalAmber.copy(alpha = 0.45f),
+                    RoundedCornerShape(999.dp)
+                )
+            ) {
+                Text(
+                    text = "${currentSettleSec}s",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SignalAmber,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("settle_delay_value")
+                )
+            }
+        }
         Text(
-            text = "Thumbnail settle wait",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium
-        )
-        Text(
-            text = "Waits up to ${preferences.thumbnailSettleSeconds}s for an image before bundling.",
+            text = "Waits up to ${currentSettleSec}s for an image before bundling.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            SETTLE_DELAY_PRESETS.forEach { sec ->
-                FilterChip(
-                    selected = preferences.thumbnailSettleSeconds == sec,
-                    onClick = { onSelectSettleDelay(sec) },
-                    label = { Text("${sec}s") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AmberContainer,
-                        selectedLabelColor = SignalAmber
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("settle_delay_${sec}s")
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (currentSettleSec - 1).coerceAtLeast(minSettleSec)
+                    settleFieldHadFocus = false
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    settleDraft = next.toString()
+                    onSelectSettleDelay(next)
+                },
+                enabled = currentSettleSec > minSettleSec,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = AmberContainer,
+                    contentColor = SignalAmber
+                ),
+                modifier = Modifier.testTag("settle_delay_minus")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = "Decrease thumbnail settle wait by 1 second",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            OutlinedTextField(
+                value = settleDraft,
+                onValueChange = { raw ->
+                    if (raw.length <= 3 && raw.all { it.isDigit() }) {
+                        settleDraft = raw
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                ),
+                suffix = {
+                    Text(
+                        text = "s",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = currentSettleSec.toString(),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        settleFieldHadFocus = false
+                        commitSettleDraft()
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    }
+                ),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SignalAmber,
+                    unfocusedBorderColor = SteelBorder,
+                    cursorColor = SignalAmber,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            settleFieldHadFocus = true
+                        } else if (settleFieldHadFocus) {
+                            settleFieldHadFocus = false
+                            commitSettleDraft()
+                        }
+                    }
+                    .testTag("settle_delay_input")
+            )
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (currentSettleSec + 1).coerceAtMost(maxSettleSec)
+                    settleFieldHadFocus = false
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    settleDraft = next.toString()
+                    onSelectSettleDelay(next)
+                },
+                enabled = currentSettleSec < maxSettleSec,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = AmberContainer,
+                    contentColor = SignalAmber
+                ),
+                modifier = Modifier.testTag("settle_delay_plus")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Increase thumbnail settle wait by 1 second",
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
+        Text(
+            text = "${minSettleSec}s – ${maxSettleSec}s · 1s steps",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
     }
 
     SettingsRowDivider()
