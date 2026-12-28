@@ -64,19 +64,6 @@ Focus on organizing camera activity rather than making users constantly dismiss 
 
 🔄 How It Works
 
-flowchart TD
-    A["📷 Security Camera Applications"] --> B["🔔 Camera Activity Detected"]
-    B --> C["📱 Android Receives Notifications"]
-    C --> D["🖼️ Notification Thumbnail Available"]
-    D --> E["EufyAlert Organizes Events"]
-    E --> F["📦 Bundle Notifications"]
-    E --> G["⭐ Apply Device Priorities"]
-    F --> H["🧹 Cleaner Notification Drawer"]
-    G --> H
-    H --> I["👀 Important Camera Activity Is Easier to Find"]
-
-Example: Doing Yard Work
-
 Imagine you are working outside while several cameras monitor your property.
 
 - Front Yard camera detects movement.
