@@ -6,23 +6,30 @@
     android:viewportHeight="108">
     <!-- Minimalist upper stacked-fold chevron mark representing grouped alerts -->
     <path
-        android:pathData="M42,39 L54,28 L66,39"
+        android:pathData="M42.5,35.0 L54.0,25.0 L65.5,35.0"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.4" />
+        android:strokeWidth="4.1" />
 
-    <!-- Bold geometric open bundling-window dial ring with clean upper-right gap -->
+    <!-- Open "e" dial ring matching the notification icon's tighter 44-degree gap (-47° to -3°) -->
     <path
-        android:pathData="M60.88,50.17 A12.0,12.0 0 1,0 65.59,63.11"
+        android:pathData="M63.55,46.76 A14.0,14.0 0 1,0 67.98,56.27"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
-        android:strokeWidth="4.5" />
+        android:strokeWidth="4.1" />
 
-    <!-- Angled dial hand separated cleanly inside the opening -->
+    <!-- Inner diagonal arm matching the notification icon's -25° angle and proportions -->
     <path
-        android:pathData="M54,60 L58.6,56.8"
+        android:pathData="M54.0,57.0 L63.77,52.44"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
-        android:strokeWidth="4.4" />
+        android:strokeWidth="3.55" />
+
+    <!-- Straight base line underneath, matching the "e" thickness and exact outer width (37.95..70.05) -->
+    <path
+        android:pathData="M40.0,80.5 L68.0,80.5"
+        android:strokeColor="#041A26"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.1" />
 </vector>
