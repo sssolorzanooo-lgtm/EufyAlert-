@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -20,29 +21,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +53,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppRuleEntity
 import com.example.data.CameraPriorityEntity
+import com.example.data.FaceScanStatus
+import com.example.data.FaceScorer
+import com.example.data.ThumbnailPriority
+import com.example.ui.SimulateLabState
+import com.example.ui.SimulatePhotoItem
 import com.example.ui.components.AppIconBadge
 import com.example.ui.components.CameraThumbnail
 import com.example.ui.components.formatWindowDuration
+import com.example.ui.evaluateSimulateLab
+import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.ClearEmerald
+import com.example.ui.theme.ElevatedContainer
+import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SlateSurface
@@ -70,38 +83,79 @@ fun SimulateScreen(
     cameraPriorities: List<CameraPriorityEntity>,
     selectedRuleId: String,
     isSimulationRunning: Boolean,
+    labState: SimulateLabState = SimulateLabState(),
+    simulatedBundlesCount: Int = 0,
     onSelectRule: (String) -> Unit,
-    onCustomBurstSubmitted: (List<Pair<Uri, String>>) -> Unit,
+    onSelectCameraTitle: (String) -> Unit = {},
+    onToggleComparePreferFaces: (Boolean) -> Unit = {},
+    onAddPhotos: (List<Uri>) -> Unit = {},
+    onMovePhoto: (String, Boolean) -> Unit = { _, _ -> },
+    onRemovePhoto: (String) -> Unit = {},
+    onClearDraft: () -> Unit = {},
+    onSaveAsSimulatedBundle: () -> Unit = {},
+    onClearSimulatedBundles: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
-        if (uris.size >= 2) {
-            pendingUris = uris
-        } else if (uris.isNotEmpty()) {
-            onCustomBurstSubmitted(uris.map { it to (cameraPriorities.firstOrNull()?.title ?: "Extra Camera") })
+        if (uris.isNotEmpty()) {
+            onAddPhotos(uris)
         }
     }
 
     val selectedRule = rules.firstOrNull { it.id == selectedRuleId } ?: rules.firstOrNull()
+    val cameraTitles = remember(cameraPriorities, labState.selectedCameraTitle) {
+        val sorted = cameraPriorities.sortedBy { it.sortOrder }.map { it.title }
+        val base = if (sorted.isNotEmpty()) sorted else listOf("Doorbell", "Walkway", "Patio")
+        if (labState.selectedCameraTitle in base) base else listOf(labState.selectedCameraTitle) + base
+    }
+    val selection = remember(labState, cameraPriorities, selectedRule?.thumbnailPriority) {
+        evaluateSimulateLab(
+            lab = labState,
+            orderedPriorities = cameraPriorities,
+            mode = selectedRule?.thumbnailPriority ?: ThumbnailPriority.PRIORITY_ORDER
+        )
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
             .fillMaxSize()
             .testTag("simulate_screen")
     ) {
         item(key = "sim_header") {
             Column {
-                Text(
-                    text = stringResource(R.string.simulate_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.simulate_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        color = AmberContainer,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.border(
+                            1.dp,
+                            SignalAmber.copy(alpha = 0.45f),
+                            RoundedCornerShape(999.dp)
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.badge_simulated),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SignalAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.simulate_subtitle),
@@ -119,7 +173,7 @@ fun SimulateScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -167,7 +221,103 @@ fun SimulateScreen(
             }
         }
 
-        // Custom photo burst with device title assignment
+        item(key = "camera_picker") {
+            Column {
+                Text(
+                    text = "BURST CAMERA (ONE CAMERA)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    cameraTitles.forEach { title ->
+                        val selected = title == labState.selectedCameraTitle
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectCameraTitle(title) },
+                            label = {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AmberContainer,
+                                selectedLabelColor = SignalAmber,
+                                containerColor = SlateSurface,
+                                labelColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = SteelBorder,
+                                selectedBorderColor = SignalAmber.copy(alpha = 0.65f)
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("sim_camera_chip_$title")
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "compare_toggle_card") {
+            Surface(
+                color = SlateSurface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, SteelBorder, RoundedCornerShape(16.dp))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Face,
+                                contentDescription = null,
+                                tint = SignalAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.simulate_compare_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.simulate_compare_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = labState.comparePreferFaces,
+                        onCheckedChange = onToggleComparePreferFaces,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianCanvas,
+                            checkedTrackColor = SignalAmber
+                        ),
+                        modifier = Modifier.testTag("simulate_compare_prefer_faces_switch")
+                    )
+                }
+            }
+        }
+
         item(key = "custom_photo_burst") {
             Surface(
                 color = SlateSurface,
@@ -200,48 +350,175 @@ fun SimulateScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Assign device titles to preview your priority order",
+                                text = "Offline · Never opens or dismisses real notifications",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ClearEmerald
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.simulate_custom_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Button(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !isSimulationRunning,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SignalAmber,
-                            contentColor = ObsidianCanvas
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("pick_custom_photos_button")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.simulate_pick_photos),
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Button(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isSimulationRunning && !labState.isCopying,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SignalAmber,
+                                contentColor = ObsidianCanvas
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("pick_custom_photos_button")
+                        ) {
+                            if (labState.isCopying) {
+                                CircularProgressIndicator(
+                                    color = ObsidianCanvas,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (labState.items.isEmpty()) R.string.simulate_pick_photos
+                                    else R.string.simulate_add_more_photos
+                                ),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        if (labState.items.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = onClearDraft,
+                                border = BorderStroke(1.dp, SteelBorder),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("simulate_clear_draft_button")
+                            ) {
+                                Text(
+                                    text = "Clear list",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        if (labState.items.isNotEmpty()) {
+            item(key = "results_header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${labState.selectedCameraTitle.uppercase()} · ${labState.items.size} PHOTO${if (labState.items.size == 1) "" else "S"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (labState.comparePreferFaces) "Faces: ON" else "Faces: OFF",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (labState.comparePreferFaces) ClearEmerald else SignalAmber,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("simulate_compare_mode_label")
+                    )
+                }
+            }
+
+            itemsIndexed(
+                items = labState.items,
+                key = { _, item -> item.id }
+            ) { index, item ->
+                val isCover = selection?.bestEventId == item.id
+                val reason = selection?.eventReasons?.get(item.id) ?: ""
+                SimulatePhotoResultCard(
+                    orderNumber = index + 1,
+                    item = item,
+                    isCover = isCover,
+                    reason = reason,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < labState.items.lastIndex,
+                    onMoveUp = { onMovePhoto(item.id, true) },
+                    onMoveDown = { onMovePhoto(item.id, false) },
+                    onRemove = { onRemovePhoto(item.id) }
+                )
+            }
+
+            item(key = "save_bundle_action") {
+                Button(
+                    onClick = onSaveAsSimulatedBundle,
+                    enabled = !labState.isSavingBundle && labState.items.none { it.isScanning },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmberContainer,
+                        contentColor = SignalAmber
+                    ),
+                    border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("simulate_save_bundle_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.simulate_save_bundle),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+
+        item(key = "clear_simulated_bundles") {
+            OutlinedButton(
+                onClick = onClearSimulatedBundles,
+                enabled = simulatedBundlesCount > 0,
+                border = BorderStroke(
+                    1.dp,
+                    if (simulatedBundlesCount > 0) AlertCoral.copy(alpha = 0.55f) else SteelBorder
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("simulate_clear_simulated_bundles_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteSweep,
+                    contentDescription = null,
+                    tint = if (simulatedBundlesCount > 0) AlertCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (simulatedBundlesCount > 0) {
+                        "Clear simulated ($simulatedBundlesCount)"
+                    } else {
+                        "Clear simulated (0)"
+                    },
+                    color = if (simulatedBundlesCount > 0) AlertCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -249,141 +526,178 @@ fun SimulateScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
-
-    if (pendingUris.isNotEmpty()) {
-        AssignCameraTitlesSheet(
-            uris = pendingUris,
-            cameraTitles = cameraPriorities.sortedBy { it.sortOrder }.map { it.title },
-            onDismiss = { pendingUris = emptyList() },
-            onSubmit = { assignments ->
-                pendingUris = emptyList()
-                onCustomBurstSubmitted(assignments)
-            }
-        )
-    }
 }
 
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AssignCameraTitlesSheet(
-    uris: List<Uri>,
-    cameraTitles: List<String>,
-    onDismiss: () -> Unit,
-    onSubmit: (List<Pair<Uri, String>>) -> Unit
+private fun SimulatePhotoResultCard(
+    orderNumber: Int,
+    item: SimulatePhotoItem,
+    isCover: Boolean,
+    reason: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val available = cameraTitles.ifEmpty { listOf("Walkway", "Doorbell", "Patio", "Extra Camera") }
-    val selectedTitles = remember(uris) {
-        mutableStateListOf<String>().apply {
-            uris.indices.forEach { idx ->
-                add(available[idx % available.size])
-            }
-        }
+    val scan = item.scanResult
+    val borderColor = if (isCover) ClearEmerald else SteelBorder
+    val faceStatusText = when {
+        item.isScanning -> "Scanning…"
+        scan == null || scan.status == FaceScanStatus.UNSCANNED -> "Not scanned"
+        scan.status == FaceScanStatus.FAILED -> "Scan failed"
+        scan.faceFound -> if (scan.faceCount > 1) "Face found (${scan.faceCount})" else "Face found"
+        else -> "No face"
+    }
+    val scoreText = when {
+        item.isScanning -> "Score: —"
+        scan?.status == FaceScanStatus.FAILED -> "Score: —"
+        scan?.faceFound == true -> "Score: ${FaceScorer.formatScore(scan.bestScore)}"
+        else -> "Score: 0"
+    }
+    val statusColor = when {
+        item.isScanning -> SignalAmber
+        scan?.status == FaceScanStatus.FAILED -> AlertCoral
+        scan?.faceFound == true -> ClearEmerald
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = SlateSurface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    Surface(
+        color = SlateSurface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(if (isCover) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+            .testTag("sim_photo_card_${item.id}")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = "Assign Notification Titles",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${uris.size} snapshots selected · Tag each with the device title that appears on its notification.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            uris.forEachIndexed { idx, uri ->
-                Column(modifier = Modifier.padding(bottom = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CameraThumbnail(
-                            imageRef = uri.toString(),
-                            contentDescription = "Picked photo ${idx + 1}",
-                            modifier = Modifier
-                                .width(72.dp)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, SteelBorder, RoundedCornerShape(8.dp))
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(64.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                ) {
+                    CameraThumbnail(
+                        imageRef = item.imageRef,
+                        contentDescription = "Simulated photo $orderNumber",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Surface(
+                        color = ObsidianCanvas.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(bottomEnd = 6.dp),
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Text(
+                            text = "#$orderNumber",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                    }
+                    if (isCover) {
+                        Surface(
+                            color = ClearEmerald,
+                            shape = RoundedCornerShape(topStart = 6.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .testTag("sim_photo_cover_badge_${item.id}")
+                        ) {
                             Text(
-                                text = "Notification #${idx + 1}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Title: ${selectedTitles[idx]}",
+                                text = "COVER",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SignalAmber
+                                color = ObsidianCanvas,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        available.forEach { title ->
-                            val isSelected = selectedTitles[idx] == title
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedTitles[idx] = title },
-                                label = { Text(title) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AmberContainer,
-                                    selectedLabelColor = SignalAmber
-                                ),
-                                modifier = Modifier.height(48.dp)
+                        Surface(
+                            color = if (scan?.faceFound == true) EmeraldContainer else ElevatedContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = faceStatusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusColor,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("sim_photo_face_${item.id}")
                             )
                         }
+                        Text(
+                            text = scoreText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("sim_photo_score_${item.id}")
+                        )
+                    }
+                    if (reason.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isCover) ClearEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("sim_photo_reason_${item.id}")
+                        )
                     }
                 }
             }
 
+            Spacer(modifier = Modifier.height(4.dp))
+
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                IconButton(
+                    onClick = onMoveUp,
+                    enabled = canMoveUp,
+                    modifier = Modifier.testTag("sim_photo_up_${item.id}")
                 ) {
-                    Text(stringResource(R.string.rules_cancel))
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = "Move photo $orderNumber earlier",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-                Button(
-                    onClick = {
-                        onSubmit(uris.mapIndexed { idx, uri -> uri to selectedTitles[idx] })
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SignalAmber,
-                        contentColor = ObsidianCanvas
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("submit_custom_burst_button")
+                IconButton(
+                    onClick = onMoveDown,
+                    enabled = canMoveDown,
+                    modifier = Modifier.testTag("sim_photo_down_${item.id}")
                 ) {
-                    Text(stringResource(R.string.simulate_run_scenario))
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDownward,
+                        contentDescription = "Move photo $orderNumber later",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.testTag("sim_photo_remove_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Remove photo $orderNumber",
+                        tint = AlertCoral,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

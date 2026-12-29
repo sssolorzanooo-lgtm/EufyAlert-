@@ -87,6 +87,7 @@ fun SettingsScreen(
     onChangeMaxShadeRows: (Int) -> Unit,
     onToggleOverflowLink: (Boolean) -> Unit,
     onToggleCompactGrid: (Boolean) -> Unit,
+    onTogglePreferFaces: (Boolean) -> Unit = {},
     onSendShadePreview: () -> Unit,
     onBackupDevices: () -> Unit,
     onRestoreDevices: () -> Unit,
@@ -405,6 +406,7 @@ fun SettingsScreen(
                     onChangeMaxShadeRows = onChangeMaxShadeRows,
                     onToggleOverflowLink = onToggleOverflowLink,
                     onToggleCompactGrid = onToggleCompactGrid,
+                    onTogglePreferFaces = onTogglePreferFaces,
                     onSelectRingerIcon = onSelectRingerIcon
                 )
             }

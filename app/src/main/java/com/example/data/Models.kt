@@ -145,7 +145,11 @@ data class CameraEventEntity(
     val sourceKey: String = "", // System StatusBarNotification key for update deduplication
     val searchText: String = "", // Full combined notification text (title, body, big text, subtext, lines)
     val waveNumber: Int = 0, // Monotonic burst/wave counter so follow-up bursts never collapse into earlier ones
-    val lastPostTimeMillis: Long = 0L // Latest Android StatusBarNotification.postTime captured for this event (0 = unknown)
+    val lastPostTimeMillis: Long = 0L, // Latest Android StatusBarNotification.postTime captured for this event (0 = unknown)
+    val faceScanStatus: String = FaceScanStatus.UNSCANNED.name,
+    val faceFound: Boolean = false,
+    val faceScore: Float = 0f,
+    val faceCount: Int = 0
 )
 
 data class BundleWithEvents(
@@ -158,6 +162,9 @@ data class BundleWithEvents(
 ) {
     val sortedEvents: List<CameraEventEntity>
         get() = events.sortedBy { it.capturedAtMillis }
+
+    val isSimulated: Boolean
+        get() = events.isNotEmpty() && events.all { it.sourceKey.isBlank() }
 
     val bestEvent: CameraEventEntity?
         get() = sortedEvents.firstOrNull { it.id == bundle.bestEventId }
@@ -272,7 +279,8 @@ data class PrioritySelectionResult(
     val bestEventId: String,
     val movementSummary: String,
     val selectionRationale: String,
-    val updatedEvents: List<CameraEventEntity>
+    val updatedEvents: List<CameraEventEntity>,
+    val eventReasons: Map<String, String> = emptyMap()
 )
 
 object CameraPriorityMatcher {
@@ -594,10 +602,104 @@ object CameraPriorityMatcher {
         return null
     }
 
+    private data class FacePickResult(
+        val winner: CameraEventEntity,
+        val reasons: Map<String, String>,
+        val summaryNote: String
+    )
+
+    private fun isSameCamera(a: CameraEventEntity, b: CameraEventEntity): Boolean {
+        val keyA = deviceMatchKey(a)
+        val keyB = deviceMatchKey(b)
+        return if (keyA.isNotEmpty() && keyB.isNotEmpty()) {
+            keyA == keyB
+        } else {
+            a.cameraZone.trim().equals(b.cameraZone.trim(), ignoreCase = true)
+        }
+    }
+
+    private fun selectBestFaceEvent(candidates: List<CameraEventEntity>): FacePickResult? {
+        if (candidates.isEmpty()) return null
+        val ordered = candidates.sortedBy { it.capturedAtMillis }
+        var winner = ordered.first()
+        var winnerScore = if (winner.faceFound) winner.faceScore else 0f
+
+        for (i in 1 until ordered.size) {
+            val ev = ordered[i]
+            val score = if (ev.faceFound) ev.faceScore else 0f
+            // Replace cover strictly only when a newer picture scores higher.
+            if (score > winnerScore) {
+                winner = ev
+                winnerScore = score
+            }
+        }
+
+        val anyFaceFound = ordered.any { it.faceFound }
+        val anyFailed = ordered.any { it.faceScanStatus == FaceScanStatus.FAILED.name }
+        val anyUnscanned = ordered.any { it.faceScanStatus == FaceScanStatus.UNSCANNED.name }
+        val reasons = LinkedHashMap<String, String>()
+
+        if (!anyFaceFound) {
+            val winnerReason = when {
+                ordered.size == 1 && anyFailed -> "Only picture (face scan failed)."
+                ordered.size == 1 && anyUnscanned -> "Only picture (not scanned yet)."
+                ordered.size == 1 -> "Only picture from this camera."
+                anyUnscanned -> "First picture kept (face scan pending)."
+                anyFailed -> "First picture kept (no faces found; some scans failed)."
+                else -> "First picture kept (no faces found)."
+            }
+            ordered.forEach { ev ->
+                reasons[ev.id] = when {
+                    ev.id == winner.id -> winnerReason
+                    ev.faceScanStatus == FaceScanStatus.FAILED.name -> "Face scan failed — kept earlier cover."
+                    ev.faceScanStatus == FaceScanStatus.UNSCANNED.name -> "Face scan pending — kept earlier cover."
+                    else -> "No face found — kept first picture."
+                }
+            }
+            return FacePickResult(
+                winner = winner,
+                reasons = reasons,
+                summaryNote = if (ordered.size > 1) " (no faces found, kept first)" else ""
+            )
+        }
+
+        val runnerUpScore = ordered
+            .filter { it.id != winner.id && it.faceFound }
+            .maxOfOrNull { it.faceScore } ?: 0f
+        val tiedCount = ordered.count { it.id != winner.id && it.faceFound && it.faceScore == winnerScore }
+        val winnerFmt = FaceScorer.formatScore(winnerScore)
+        val runnerUpFmt = FaceScorer.formatScore(runnerUpScore)
+
+        ordered.forEach { ev ->
+            reasons[ev.id] = when {
+                ev.id == winner.id && tiedCount > 0 ->
+                    "Tie at $winnerFmt — kept earlier picture."
+                ev.id == winner.id && runnerUpScore > 0f ->
+                    "Highest face score ($winnerFmt vs $runnerUpFmt)."
+                ev.id == winner.id ->
+                    "Only picture with a face (score $winnerFmt)."
+                ev.faceScanStatus == FaceScanStatus.FAILED.name ->
+                    "Face scan failed — cover has score $winnerFmt."
+                !ev.faceFound ->
+                    "No face found — cover has score $winnerFmt."
+                ev.faceScore == winnerScore ->
+                    "Tied at ${FaceScorer.formatScore(ev.faceScore)} — earlier picture kept."
+                else ->
+                    "Lower face score (${FaceScorer.formatScore(ev.faceScore)} vs $winnerFmt)."
+            }
+        }
+        return FacePickResult(
+            winner = winner,
+            reasons = reasons,
+            summaryNote = " (face score $winnerFmt)"
+        )
+    }
+
     fun selectCover(
         events: List<CameraEventEntity>,
         orderedPriorities: List<CameraPriorityEntity>,
-        mode: ThumbnailPriority
+        mode: ThumbnailPriority,
+        preferFacesForCover: Boolean = false
     ): PrioritySelectionResult {
         val sorted = events.sortedBy { it.capturedAtMillis }
         val matchedTitlesByEventId = mutableMapOf<String, String>()
@@ -637,6 +739,30 @@ object CameraPriorityMatcher {
         val hasThumbnail: (CameraEventEntity) -> Boolean = { it.imageRef.isNotBlank() }
         val anyEventHasThumbnail = rankedEvents.any(hasThumbnail)
 
+        fun buildNonFaceReasons(
+            allEvents: List<CameraEventEntity>,
+            winnerId: String,
+            winnerReason: String
+        ): Map<String, String> = allEvents.associate { ev ->
+            ev.id to when {
+                ev.id == winnerId -> winnerReason
+                !hasThumbnail(ev) -> "No picture."
+                else -> "Face preference off — not selected."
+            }
+        }
+
+        fun buildFaceReasonsWithOtherCameras(
+            allEvents: List<CameraEventEntity>,
+            anchor: CameraEventEntity,
+            facePick: FacePickResult
+        ): Map<String, String> = allEvents.associate { ev ->
+            ev.id to (facePick.reasons[ev.id] ?: when {
+                !hasThumbnail(ev) -> "No picture."
+                !isSameCamera(ev, anchor) -> "Different camera (not compared)."
+                else -> "Not selected."
+            })
+        }
+
         // Automatic override: if any notification contains the word "Ringing", promote it to #1
         // (preferring an explicit Doorbell match, then one that already has a thumbnail), even when
         // it has no thumbnail. Borrowed cover images are resolved for display only.
@@ -660,18 +786,50 @@ object CameraPriorityMatcher {
                     ev
                 }
             }
+            val ringingCameraCandidates = if (preferFacesForCover && hasThumbnail(ringingWinner)) {
+                promotedEvents.filter { isRingingEvent(it) && hasThumbnail(it) && isSameCamera(it, ringingWinner) }
+            } else {
+                emptyList()
+            }
+            val facePick = if (ringingCameraCandidates.isNotEmpty()) {
+                selectBestFaceEvent(ringingCameraCandidates)
+            } else null
+            val chosenRinging = facePick?.winner ?: ringingWinner
+            val finalPromoted = promotedEvents.map { ev ->
+                if (ev.id == chosenRinging.id) {
+                    ev.copy(priorityRank = 1, matchLabel = headline)
+                } else if (ev.id == ringingWinner.id && ev.id != chosenRinging.id) {
+                    val originalMatch = matchedTitlesByEventId[ev.id]
+                    ev.copy(
+                        priorityRank = rankedEvents.firstOrNull { it.id == ev.id }?.priorityRank ?: ev.priorityRank,
+                        matchLabel = originalMatch ?: "Unranked"
+                    )
+                } else {
+                    ev
+                }
+            }
             val others = rankedEvents
-                .filterNot { it.id == ringingWinner.id }
+                .filterNot { it.id == chosenRinging.id }
                 .map(::displayName)
                 .distinct()
             val overNote = if (others.isNotEmpty()) {
                 " over ${others.joinToString(", ")}"
             } else ""
+            val eventReasons = if (facePick != null) {
+                buildFaceReasonsWithOtherCameras(finalPromoted, ringingWinner, facePick)
+            } else {
+                buildNonFaceReasons(
+                    finalPromoted,
+                    chosenRinging.id,
+                    "Ringing alert · $headline prioritized."
+                )
+            }
             return PrioritySelectionResult(
-                bestEventId = ringingWinner.id,
+                bestEventId = chosenRinging.id,
                 movementSummary = summary,
-                selectionRationale = "Ringing alert · $headline chosen$overNote.",
-                updatedEvents = promotedEvents
+                selectionRationale = "Ringing alert · $headline chosen$overNote${facePick?.summaryNote.orEmpty()}.",
+                updatedEvents = finalPromoted,
+                eventReasons = eventReasons
             )
         }
 
@@ -680,11 +838,29 @@ object CameraPriorityMatcher {
             val skippedNote = if (latest.id != rankedEvents.last().id) {
                 " (${displayName(rankedEvents.last())} had no thumbnail)"
             } else ""
+            if (preferFacesForCover && hasThumbnail(latest)) {
+                val cameraPictures = rankedEvents.filter { hasThumbnail(it) && isSameCamera(it, latest) }
+                val facePick = selectBestFaceEvent(cameraPictures)
+                if (facePick != null) {
+                    return PrioritySelectionResult(
+                        bestEventId = facePick.winner.id,
+                        movementSummary = summary,
+                        selectionRationale = "Most recent rule · ${displayName(facePick.winner)} chosen${facePick.summaryNote}$skippedNote.",
+                        updatedEvents = rankedEvents,
+                        eventReasons = buildFaceReasonsWithOtherCameras(rankedEvents, latest, facePick)
+                    )
+                }
+            }
             return PrioritySelectionResult(
                 bestEventId = latest.id,
                 movementSummary = summary,
                 selectionRationale = "Most recent rule · Showing latest notification (${displayName(latest)})$skippedNote.",
-                updatedEvents = rankedEvents
+                updatedEvents = rankedEvents,
+                eventReasons = buildNonFaceReasons(
+                    rankedEvents,
+                    latest.id,
+                    "Face preference off — most recent notification."
+                )
             )
         }
 
@@ -693,16 +869,20 @@ object CameraPriorityMatcher {
             .filter { it.priorityRank > 0 }
             .sortedWith(compareBy<CameraEventEntity> { it.priorityRank }.thenByDescending { it.capturedAtMillis })
 
-        val winner = rankedByOrder.firstOrNull(hasThumbnail)
+        val cameraAnchor = rankedByOrder.firstOrNull(hasThumbnail)
             ?: if (!anyEventHasThumbnail) rankedByOrder.firstOrNull() else null
 
-        return if (winner != null) {
+        return if (cameraAnchor != null) {
+            val facePick = if (preferFacesForCover && hasThumbnail(cameraAnchor)) {
+                val cameraPictures = rankedEvents.filter { hasThumbnail(it) && isSameCamera(it, cameraAnchor) }
+                selectBestFaceEvent(cameraPictures)
+            } else null
+            val winner = facePick?.winner ?: cameraAnchor
             val winnerLabel = displayName(winner)
             val skippedNoThumb = rankedByOrder
-                .filter { it.priorityRank < winner.priorityRank && !hasThumbnail(it) }
+                .filter { it.priorityRank < cameraAnchor.priorityRank && !hasThumbnail(it) }
                 .map(::displayName)
                 .distinct()
-            val allSkipped = skippedNoThumb
             val others = rankedEvents
                 .map(::displayName)
                 .distinct()
@@ -710,31 +890,56 @@ object CameraPriorityMatcher {
             val overNote = if (others.isNotEmpty()) {
                 " over ${others.joinToString(", ")}"
             } else ""
-            val fallbackNote = if (allSkipped.isNotEmpty()) {
-                " (${allSkipped.joinToString(", ")} had no thumbnail)"
+            val fallbackNote = if (skippedNoThumb.isNotEmpty()) {
+                " (${skippedNoThumb.joinToString(", ")} had no thumbnail)"
             } else ""
+            val eventReasons = if (facePick != null) {
+                buildFaceReasonsWithOtherCameras(rankedEvents, cameraAnchor, facePick)
+            } else {
+                buildNonFaceReasons(
+                    rankedEvents,
+                    winner.id,
+                    "Face preference off — highest priority camera (latest picture)."
+                )
+            }
             PrioritySelectionResult(
                 bestEventId = winner.id,
                 movementSummary = summary,
-                selectionRationale = "$winnerLabel chosen$overNote$fallbackNote.",
-                updatedEvents = rankedEvents
+                selectionRationale = "$winnerLabel chosen$overNote${facePick?.summaryNote.orEmpty()}$fallbackNote.",
+                updatedEvents = rankedEvents,
+                eventReasons = eventReasons
             )
         } else {
             val fallback = rankedEvents.lastOrNull(hasThumbnail) ?: rankedEvents.last()
+            val facePick = if (preferFacesForCover && hasThumbnail(fallback)) {
+                val cameraPictures = rankedEvents.filter { hasThumbnail(it) && isSameCamera(it, fallback) }
+                selectBestFaceEvent(cameraPictures)
+            } else null
+            val winner = facePick?.winner ?: fallback
             val skippedMatched = rankedByOrder
                 .filterNot(hasThumbnail)
                 .map(::displayName)
                 .distinct()
             val rationale = if (skippedMatched.isNotEmpty()) {
-                "${skippedMatched.joinToString(", ")} had no thumbnail · Showing latest with thumbnail (${displayName(fallback)})."
+                "${skippedMatched.joinToString(", ")} had no thumbnail · Showing ${displayName(winner)}${facePick?.summaryNote.orEmpty()}."
             } else {
-                "No device title matched your list · Showing latest (${fallback.cameraZone})."
+                "No device title matched your list · Showing ${winner.cameraZone}${facePick?.summaryNote.orEmpty()}."
+            }
+            val eventReasons = if (facePick != null) {
+                buildFaceReasonsWithOtherCameras(rankedEvents, fallback, facePick)
+            } else {
+                buildNonFaceReasons(
+                    rankedEvents,
+                    winner.id,
+                    "Face preference off — most recent picture."
+                )
             }
             PrioritySelectionResult(
-                bestEventId = fallback.id,
+                bestEventId = winner.id,
                 movementSummary = summary,
                 selectionRationale = rationale,
-                updatedEvents = rankedEvents
+                updatedEvents = rankedEvents,
+                eventReasons = eventReasons
             )
         }
     }

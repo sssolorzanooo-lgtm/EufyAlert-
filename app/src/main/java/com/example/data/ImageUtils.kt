@@ -65,6 +65,68 @@ object ImageUtils {
         }
     }
 
+    /**
+     * Decodes the full saved image without downscaling and applies EXIF orientation when present
+     * so on-device face detection always inspects the complete image upright.
+     */
+    fun decodeFullBitmap(context: Context, imageRef: String): Bitmap? {
+        return try {
+            val drawableId = resolveDrawableId(imageRef)
+            val raw = if (drawableId != null) {
+                BitmapFactory.decodeResource(context.resources, drawableId)
+            } else {
+                val uri = Uri.parse(imageRef)
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            } ?: return null
+            val software = ensureSoftwareBitmap(raw)
+            val orientation = if (drawableId == null) {
+                readExifOrientation(context, Uri.parse(imageRef))
+            } else {
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            }
+            applyExifOrientation(software, orientation)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed decoding full imageRef=$imageRef", e)
+            null
+        }
+    }
+
+    private fun readExifOrientation(context: Context, uri: Uri): Int {
+        return runCatching {
+            val path = uri.path
+            val exif = if (uri.scheme == "file" && !path.isNullOrBlank()) {
+                android.media.ExifInterface(path)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    android.media.ExifInterface(stream)
+                }
+            }
+            exif?.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            ) ?: android.media.ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = android.graphics.Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
+                if (it !== bitmap) bitmap.recycle()
+            }
+        }.getOrDefault(bitmap)
+    }
+
     private fun calculateSampleSize(width: Int, height: Int, reqMaxEdge: Int): Int {
         var inSampleSize = 1
         val longest = maxOf(width, height)

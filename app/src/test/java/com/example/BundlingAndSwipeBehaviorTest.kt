@@ -397,7 +397,11 @@ class BundlingAndSwipeBehaviorTest {
         }
 
         val db1 = Room.databaseBuilder(context, AlertFoldDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AlertFoldDatabase.MIGRATION_10_11, AlertFoldDatabase.MIGRATION_11_12)
+            .addMigrations(
+                AlertFoldDatabase.MIGRATION_10_11,
+                AlertFoldDatabase.MIGRATION_11_12,
+                AlertFoldDatabase.MIGRATION_12_13
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -415,7 +419,11 @@ class BundlingAndSwipeBehaviorTest {
 
         // Reopen database (simulates app/service restart) and verify swipe state persisted.
         val db2 = Room.databaseBuilder(context, AlertFoldDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AlertFoldDatabase.MIGRATION_10_11, AlertFoldDatabase.MIGRATION_11_12)
+            .addMigrations(
+                AlertFoldDatabase.MIGRATION_10_11,
+                AlertFoldDatabase.MIGRATION_11_12,
+                AlertFoldDatabase.MIGRATION_12_13
+            )
             .allowMainThreadQueries()
             .build()
         try {

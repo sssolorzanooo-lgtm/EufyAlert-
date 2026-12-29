@@ -447,7 +447,10 @@ class DiagnosticsAndSilentPolicyTest {
         }
 
         val migrated = Room.databaseBuilder(context, AlertFoldDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(AlertFoldDatabase.MIGRATION_11_12)
+            .addMigrations(
+                AlertFoldDatabase.MIGRATION_11_12,
+                AlertFoldDatabase.MIGRATION_12_13
+            )
             .allowMainThreadQueries()
             .build()
         try {

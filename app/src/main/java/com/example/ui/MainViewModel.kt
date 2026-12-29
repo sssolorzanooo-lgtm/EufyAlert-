@@ -13,12 +13,18 @@ import com.example.data.BundleWithEvents
 import com.example.data.CachedThumbnailItem
 import com.example.data.CameraEventEntity
 import com.example.data.CameraPriorityEntity
+import com.example.data.CameraPriorityMatcher
 import com.example.data.DeviceBackupManager
 import com.example.data.DiagnosticLogger
+import com.example.data.FaceDetectorProvider
+import com.example.data.FaceScanResult
+import com.example.data.FaceScanStatus
 import com.example.data.ImageUtils
+import com.example.data.PrioritySelectionResult
 import com.example.data.RestoreResult
 import com.example.data.ThumbnailExportManager
 import com.example.data.ThumbnailExportResult
+import com.example.data.ThumbnailPriority
 import com.example.data.UserPreferences
 import com.example.data.UserPreferencesRepository
 import com.example.BuildConfig
@@ -76,6 +82,53 @@ data class SaveThumbnailUiState(
     val selectedEventIds: Set<String> = emptySet(),
     val savedEventIds: Set<String> = emptySet()
 )
+
+data class SimulatePhotoItem(
+    val id: String,
+    val uriString: String,
+    val imageRef: String,
+    val scanResult: FaceScanResult? = null,
+    val isScanning: Boolean = false
+)
+
+data class SimulateLabState(
+    val selectedCameraTitle: String = "Doorbell",
+    val items: List<SimulatePhotoItem> = emptyList(),
+    val comparePreferFaces: Boolean = true,
+    val hasInitializedCompare: Boolean = false,
+    val isCopying: Boolean = false,
+    val isSavingBundle: Boolean = false
+)
+
+fun evaluateSimulateLab(
+    lab: SimulateLabState,
+    orderedPriorities: List<CameraPriorityEntity>,
+    mode: ThumbnailPriority = ThumbnailPriority.PRIORITY_ORDER,
+    baseTimeMillis: Long = 1_700_000_000_000L
+): PrioritySelectionResult? {
+    if (lab.items.isEmpty()) return null
+    val events = lab.items.mapIndexed { index, item ->
+        val scan = item.scanResult
+        CameraEventEntity(
+            id = item.id,
+            bundleId = "sim_preview",
+            cameraZone = lab.selectedCameraTitle.ifBlank { "Doorbell" },
+            caption = "Photo #${index + 1}",
+            imageRef = item.imageRef,
+            capturedAtMillis = baseTimeMillis + index * 1_000L,
+            faceScanStatus = scan?.status?.name ?: FaceScanStatus.UNSCANNED.name,
+            faceFound = scan?.faceFound ?: false,
+            faceScore = scan?.bestScore ?: 0f,
+            faceCount = scan?.faceCount ?: 0
+        )
+    }
+    return CameraPriorityMatcher.selectCover(
+        events = events,
+        orderedPriorities = orderedPriorities,
+        mode = mode,
+        preferFacesForCover = lab.comparePreferFaces
+    )
+}
 
 data class MainUiState(
     val currentTab: AppTab = AppTab.BUNDLES,
@@ -156,6 +209,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _saveThumbnailState = MutableStateFlow(SaveThumbnailUiState())
     val saveThumbnailState: StateFlow<SaveThumbnailUiState> = _saveThumbnailState
+
+    private val _simulateLabState = MutableStateFlow(SimulateLabState())
+    val simulateLabState: StateFlow<SimulateLabState> = _simulateLabState
 
     val uiState: StateFlow<MainUiState> = combine(
         combine(
@@ -261,6 +317,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val initialPrefs = prefsRepository.preferences.first()
             DiagnosticLogger.setEnabled(getApplication(), initialPrefs.diagnosticLoggingEnabled)
+            if (!_simulateLabState.value.hasInitializedCompare) {
+                val defaultCamera = repository.getPrioritiesSnapshot()
+                    .sortedBy { it.sortOrder }
+                    .firstOrNull { it.enabled }?.title
+                    ?: "Doorbell"
+                _simulateLabState.value = _simulateLabState.value.copy(
+                    selectedCameraTitle = defaultCamera,
+                    comparePreferFaces = initialPrefs.preferFacesForCover,
+                    hasInitializedCompare = true
+                )
+            }
             val retentionDays = initialPrefs.autoDeleteDays
             _isPreferencesLoaded.value = true
             pruneExpiredBundlesInternal(
@@ -665,11 +732,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reapplyPriorityOrder(bundleId: String) {
         viewModelScope.launch {
-            val updated = repository.applyPriorityToBundle(bundleId, forceClearManual = true)
+            val prefs = uiState.value.preferences
+            val updated = repository.applyPriorityToBundle(
+                bundleId = bundleId,
+                forceClearManual = true,
+                preferFacesForCover = prefs.preferFacesForCover
+            )
             if (updated != null) {
                 val winner = updated.bestEvent?.cameraZone ?: "latest"
                 val rule = repository.getRule(updated.bundle.ruleId)
-                val prefs = uiState.value.preferences
                 if (updated.bundle.isSwiped) {
                     _toasts.tryEmit(UiToast.Info("Applied order ($winner) — kept notification hidden."))
                 } else if (rule?.autoNotify == true && prefs.autoNotifyEnabled) {
@@ -861,16 +932,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val prefs = uiState.value.preferences
             val bundle = repository.createBundleFromImages(
                 rule = rule,
-                title = "Custom Camera Burst",
+                title = "Simulated Burst",
                 frames = frames,
-                continueWindowSeconds = prefs.continueBundleWindowSeconds
+                continueWindowSeconds = prefs.continueBundleWindowSeconds,
+                preferFacesForCover = prefs.preferFacesForCover
             )
             val winner = bundle.bestEvent?.cameraZone ?: "latest"
             val wasStacked = bundle.events.size > frames.size
             val baseMessage = if (wasStacked) {
-                "Added ${frames.size} to active bundle (${bundle.events.size} total) · Cover set to $winner."
+                "Added ${frames.size} to simulated bundle (${bundle.events.size} total) · Cover set to $winner."
             } else {
-                "Folded ${frames.size} notifications · Cover set to $winner."
+                "Saved simulated bundle (${frames.size} photos) · Cover set to $winner."
             }
             val finalMessage = if (failedCount > 0) {
                 "$baseMessage ($failedCount photo${if (failedCount == 1) "" else "s"} failed to copy.)"
@@ -878,19 +950,179 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 baseMessage
             }
             _toasts.tryEmit(UiToast.Info(finalMessage))
-            if (!bundle.bundle.isSwiped && rule.autoNotify && prefs.autoNotifyEnabled) {
-                val posted = notificationPublisher.publishBundleNotification(
-                    item = bundle,
-                    silentUpdate = wasStacked || bundle.bundle.hasPostedNotification,
-                    maxOtherRows = prefs.maxShadeExtraRows,
-                    showOverflowLink = prefs.showNotifOverflowLink,
-                    compactGridLargeBundles = prefs.compactGridLargeBundles,
-                    ringerIconKey = prefs.ringerIconKey
-                )
-                if (posted) {
-                    repository.markBundlePosted(bundle.bundle.id)
+            // Offline simulated bursts must never post, open, or dismiss real notifications.
+        }
+    }
+
+    // --- Simulate Lab (Single-camera ordered burst + face comparison) ---
+
+    fun selectSimulateCamera(title: String) {
+        val cleaned = title.trim().ifBlank { return }
+        _simulateLabState.value = _simulateLabState.value.copy(selectedCameraTitle = cleaned)
+    }
+
+    fun setSimulateComparePreferFaces(enabled: Boolean) {
+        // Comparison-only switch: never modifies the saved DataStore setting.
+        _simulateLabState.value = _simulateLabState.value.copy(
+            comparePreferFaces = enabled,
+            hasInitializedCompare = true
+        )
+    }
+
+    fun addSimulatePhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _simulateLabState.value = _simulateLabState.value.copy(isCopying = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val copyResult = withContext(Dispatchers.IO) {
+                val added = mutableListOf<SimulatePhotoItem>()
+                var failed = 0
+                uris.forEach { uri ->
+                    val ref = ImageUtils.copyUriToPrivateThumbnail(app, uri)
+                    if (ref != null) {
+                        added.add(
+                            SimulatePhotoItem(
+                                id = "sim_${java.util.UUID.randomUUID().toString().take(8)}",
+                                uriString = uri.toString(),
+                                imageRef = ref,
+                                scanResult = null,
+                                isScanning = true
+                            )
+                        )
+                    } else {
+                        failed++
+                    }
+                }
+                added to failed
+            }
+            val addedItems = copyResult.first
+            val failedCount = copyResult.second
+            val current = _simulateLabState.value
+            _simulateLabState.value = current.copy(
+                items = current.items + addedItems,
+                isCopying = false
+            )
+            if (failedCount > 0) {
+                val msg = if (addedItems.isEmpty()) {
+                    "Could not copy selected photos."
+                } else {
+                    "Added ${addedItems.size} photo${if (addedItems.size == 1) "" else "s"} ($failedCount failed to copy)."
+                }
+                _toasts.tryEmit(UiToast.Info(msg))
+            }
+            addedItems.forEach { item ->
+                launch(Dispatchers.IO) {
+                    val result = runCatching {
+                        FaceDetectorProvider.engine.scanImageRef(app, item.imageRef)
+                    }.getOrElse { FaceScanResult.failed() }
+                    val latest = _simulateLabState.value
+                    val updatedList = latest.items.map { existing ->
+                        if (existing.id == item.id) {
+                            existing.copy(scanResult = result, isScanning = false)
+                        } else {
+                            existing
+                        }
+                    }
+                    _simulateLabState.value = latest.copy(items = updatedList)
                 }
             }
+        }
+    }
+
+    fun moveSimulatePhoto(id: String, moveUp: Boolean) {
+        val current = _simulateLabState.value
+        val list = current.items.toMutableList()
+        val index = list.indexOfFirst { it.id == id }
+        if (index == -1) return
+        val target = if (moveUp) index - 1 else index + 1
+        if (target !in list.indices) return
+        val item = list[index]
+        list[index] = list[target]
+        list[target] = item
+        _simulateLabState.value = current.copy(items = list)
+    }
+
+    fun removeSimulatePhoto(id: String) {
+        val current = _simulateLabState.value
+        val removed = current.items.firstOrNull { it.id == id } ?: return
+        _simulateLabState.value = current.copy(items = current.items.filterNot { it.id == id })
+        viewModelScope.launch(Dispatchers.IO) {
+            val referenced = repository.getAllReferencedImageRefs()
+            if (removed.imageRef !in referenced) {
+                ImageUtils.deletePrivateThumbnail(removed.imageRef)
+            }
+        }
+    }
+
+    fun clearSimulateDraft() {
+        val current = _simulateLabState.value
+        val refs = current.items.map { it.imageRef }
+        _simulateLabState.value = current.copy(items = emptyList())
+        if (refs.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val referenced = repository.getAllReferencedImageRefs()
+                refs.filter { it !in referenced }.forEach { ImageUtils.deletePrivateThumbnail(it) }
+            }
+        }
+    }
+
+    fun saveSimulateLabAsBundle() {
+        val lab = _simulateLabState.value
+        if (lab.items.isEmpty() || lab.isSavingBundle) return
+        _simulateLabState.value = lab.copy(isSavingBundle = true)
+        viewModelScope.launch {
+            try {
+                val rule = repository.getRule(_selectedRuleIdForSim.value)
+                    ?: repository.getRule("rule_eufy")
+                    ?: return@launch
+                val prefs = uiState.value.preferences
+                val cameraTitle = lab.selectedCameraTitle.ifBlank { "Doorbell" }
+                val frames = lab.items.mapIndexed { idx, item ->
+                    Triple(cameraTitle, "Photo #${idx + 1}", item.imageRef)
+                }
+                val scanResults = lab.items.map {
+                    it.scanResult ?: FaceScanResult(
+                        status = FaceScanStatus.UNSCANNED,
+                        faceFound = false,
+                        faceCount = 0,
+                        bestScore = 0f
+                    )
+                }
+                val bundle = repository.createBundleFromImages(
+                    rule = rule,
+                    title = "Simulated · $cameraTitle",
+                    frames = frames,
+                    continueWindowSeconds = prefs.continueBundleWindowSeconds,
+                    faceResults = scanResults,
+                    preferFacesForCover = lab.comparePreferFaces
+                )
+                val winnerIdx = bundle.sortedEvents.indexOfFirst { it.id == bundle.bundle.bestEventId }
+                    .let { if (it >= 0) "#${it + 1}" else "first photo" }
+                _toasts.tryEmit(
+                    UiToast.Info("Saved simulated bundle (${frames.size} photos) · Cover: $winnerIdx.")
+                )
+                // Offline only: never post, open, or dismiss real eufy notifications.
+            } finally {
+                _simulateLabState.value = _simulateLabState.value.copy(isSavingBundle = false)
+            }
+        }
+    }
+
+    fun clearSimulatedBundlesOnly() {
+        viewModelScope.launch {
+            val removedCount = repository.clearSimulatedBundles()
+            val remainingRefs = repository.getAllReferencedImageRefs()
+            ImageUtils.pruneUnusedThumbnails(getApplication(), remainingRefs)
+            com.example.notifications.EventActionVault.pruneTo(
+                activeEventIds = repository.getAllEventIds(),
+                activeSourceKeys = repository.getAllSourceKeys()
+            )
+            val label = if (removedCount == 1) "simulated bundle" else "simulated bundles"
+            _toasts.tryEmit(
+                UiToast.Info(
+                    if (removedCount == 0) "No simulated bundles to clear." else "Cleared $removedCount $label."
+                )
+            )
         }
     }
 
@@ -946,6 +1178,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setCompactGridLargeBundles(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepository.setCompactGridLargeBundles(enabled)
+        }
+    }
+
+    fun setPreferFacesForCover(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setPreferFacesForCover(enabled)
+            repository.rerankAllActiveBundles(
+                ignoreManualCover = false,
+                preferFacesForCover = enabled
+            )
+            val prefs = prefsRepository.preferences.first()
+            val active = repository.activeBundles.first()
+            active.forEach { item ->
+                if (!item.bundle.isSwiped && !item.bundle.isManualCover && !item.isSimulated) {
+                    notificationPublisher.updateBundleCoverSilentlyIfActive(
+                        item = item,
+                        ringerIconKey = prefs.ringerIconKey,
+                        maxOtherRows = prefs.maxShadeExtraRows,
+                        showOverflowLink = prefs.showNotifOverflowLink,
+                        compactGridLargeBundles = prefs.compactGridLargeBundles
+                    )
+                }
+            }
         }
     }
 

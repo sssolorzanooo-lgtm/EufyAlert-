@@ -760,6 +760,7 @@ internal fun AppearanceSectionContent(
     onChangeMaxShadeRows: (Int) -> Unit,
     onToggleOverflowLink: (Boolean) -> Unit,
     onToggleCompactGrid: (Boolean) -> Unit,
+    onTogglePreferFaces: (Boolean) -> Unit = {},
     onSelectRingerIcon: (String) -> Unit
 ) {
     val currentRows = preferences.maxShadeExtraRows.coerceIn(2, 12)
@@ -887,6 +888,16 @@ internal fun AppearanceSectionContent(
         checked = preferences.compactGridLargeBundles,
         onCheckedChange = onToggleCompactGrid,
         switchTestTag = "settings_compact_grid_switch"
+    )
+
+    SettingsRowDivider()
+
+    SettingsSwitchRow(
+        title = stringResource(R.string.settings_prefer_faces_title),
+        subtitle = stringResource(R.string.settings_prefer_faces_subtitle),
+        checked = preferences.preferFacesForCover,
+        onCheckedChange = onTogglePreferFaces,
+        switchTestTag = "settings_prefer_faces_switch"
     )
 
     SettingsRowDivider()

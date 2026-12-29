@@ -34,7 +34,8 @@ data class UserPreferences(
     val diagnosticLoggingEnabled: Boolean = false,
     val ringerIconKey: String = RingerIconOption.DEFAULT.key,
     val hasPromptedBatteryOptimization: Boolean = false,
-    val lastUpdateCheckMillis: Long = 0L
+    val lastUpdateCheckMillis: Long = 0L,
+    val preferFacesForCover: Boolean = true
 ) {
     companion object {
         const val DEFAULT_AUTO_DELETE_DAYS = 7
@@ -63,6 +64,7 @@ class UserPreferencesRepository(private val context: Context) {
         val RINGER_ICON_KEY = stringPreferencesKey("ringer_icon_key")
         val HAS_PROMPTED_BATTERY_OPT = booleanPreferencesKey("has_prompted_battery_opt")
         val LAST_UPDATE_CHECK_MILLIS = androidx.datastore.preferences.core.longPreferencesKey("last_update_check_millis")
+        val PREFER_FACES_FOR_COVER = booleanPreferencesKey("prefer_faces_for_cover")
     }
 
     val preferences: Flow<UserPreferences> = context.alertFoldDataStore.data.map { prefs ->
@@ -95,7 +97,8 @@ class UserPreferencesRepository(private val context: Context) {
             diagnosticLoggingEnabled = prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false,
             ringerIconKey = RingerIconOption.fromKey(prefs[Keys.RINGER_ICON_KEY]).key,
             hasPromptedBatteryOptimization = prefs[Keys.HAS_PROMPTED_BATTERY_OPT] ?: false,
-            lastUpdateCheckMillis = prefs[Keys.LAST_UPDATE_CHECK_MILLIS] ?: 0L
+            lastUpdateCheckMillis = prefs[Keys.LAST_UPDATE_CHECK_MILLIS] ?: 0L,
+            preferFacesForCover = prefs[Keys.PREFER_FACES_FOR_COVER] ?: true
         )
     }
 
@@ -214,6 +217,12 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setPreferFacesForCover(enabled: Boolean) {
+        context.alertFoldDataStore.edit {
+            it[Keys.PREFER_FACES_FOR_COVER] = enabled
+        }
+    }
+
     suspend fun restorePreferences(prefs: UserPreferences) {
         context.alertFoldDataStore.edit { store ->
             store[Keys.DEFAULT_WINDOW_SECONDS] = prefs.defaultWindowSeconds.coerceAtLeast(1)
@@ -237,6 +246,7 @@ class UserPreferencesRepository(private val context: Context) {
             )
             store[Keys.DIAGNOSTIC_LOGGING_ENABLED] = prefs.diagnosticLoggingEnabled
             store[Keys.RINGER_ICON_KEY] = RingerIconOption.fromKey(prefs.ringerIconKey).key
+            store[Keys.PREFER_FACES_FOR_COVER] = prefs.preferFacesForCover
         }
         DiagnosticLogger.setEnabled(context, prefs.diagnosticLoggingEnabled)
     }

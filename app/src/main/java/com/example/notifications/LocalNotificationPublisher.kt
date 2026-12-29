@@ -775,6 +775,38 @@ class LocalNotificationPublisher(private val context: Context) {
         )
     }
 
+    /**
+     * Silently updates a bundle notification's cover image ONLY if that notification is currently
+     * showing in the shade. Never reposts swiped, dismissed, or removed notifications.
+     */
+    suspend fun updateBundleCoverSilentlyIfActive(
+        item: BundleWithEvents,
+        ringerIconKey: String = com.example.data.RingerIconOption.DEFAULT.key,
+        maxOtherRows: Int = DEFAULT_MAX_OTHER_ROWS,
+        showOverflowLink: Boolean = true,
+        compactGridLargeBundles: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val bundle = item.bundle
+        if (bundle.notificationId == 0 ||
+            bundle.status == com.example.data.BundleStatus.DISMISSED ||
+            bundle.isSwiped
+        ) {
+            return false
+        }
+        val notifId = safeNotificationId(bundle.notificationId)
+        if (notifId !in getActiveBundleNotificationIds()) return false
+        return publishBundleNotification(
+            item = item,
+            silentUpdate = true,
+            maxOtherRows = maxOtherRows,
+            showOverflowLink = showOverflowLink,
+            compactGridLargeBundles = compactGridLargeBundles,
+            ringerIconKey = ringerIconKey,
+            nowMillis = nowMillis
+        )
+    }
+
     fun tryOpenSourceApp(packageName: String): Boolean {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

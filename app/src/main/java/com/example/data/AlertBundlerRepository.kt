@@ -16,6 +16,13 @@ data class LiveCaptureResult(
     val newBundleReason: String = ""
 )
 
+data class FaceScanUpdateOutcome(
+    val bundle: BundleWithEvents,
+    val previousBestEventId: String?,
+    val newBestEventId: String?,
+    val coverChanged: Boolean
+)
+
 /**
  * Shared rules deciding whether a follow-up notification reusing the same system key
  * (sbn.key) is clearly an update to the same alert (for example, late thumbnail backfill)
@@ -251,7 +258,10 @@ class AlertBundlerRepository(
         return previousActiveNotifIds.filter { it != 0 && it !in restoredNotifIds }
     }
 
-    suspend fun rerankAllActiveBundles(ignoreManualCover: Boolean = false) {
+    suspend fun rerankAllActiveBundles(
+        ignoreManualCover: Boolean = false,
+        preferFacesForCover: Boolean = true
+    ) {
         val priorities = priorityDao.getPrioritiesSnapshot()
         val active = bundleDao.getActiveBundlesSnapshot()
         active.forEach { item ->
@@ -260,7 +270,8 @@ class AlertBundlerRepository(
                     bundleId = item.bundle.id,
                     cachedPriorities = priorities,
                     forceClearManual = ignoreManualCover,
-                    preserveCollectingStatus = true
+                    preserveCollectingStatus = true,
+                    preferFacesForCover = preferFacesForCover
                 )
             }
         }
@@ -270,7 +281,8 @@ class AlertBundlerRepository(
         bundleId: String,
         cachedPriorities: List<CameraPriorityEntity>? = null,
         forceClearManual: Boolean = false,
-        preserveCollectingStatus: Boolean = false
+        preserveCollectingStatus: Boolean = false,
+        preferFacesForCover: Boolean = true
     ): BundleWithEvents? {
         val item = bundleDao.getBundleWithEvents(bundleId) ?: return null
         if (item.events.isEmpty()) return item
@@ -278,7 +290,12 @@ class AlertBundlerRepository(
         val rule = ruleDao.getRuleById(item.bundle.ruleId)
         val mode = rule?.thumbnailPriority ?: ThumbnailPriority.PRIORITY_ORDER
 
-        val result = CameraPriorityMatcher.selectCover(item.sortedEvents, priorities, mode)
+        val result = CameraPriorityMatcher.selectCover(
+            events = item.sortedEvents,
+            orderedPriorities = priorities,
+            mode = mode,
+            preferFacesForCover = preferFacesForCover
+        )
         eventDao.updateEvents(result.updatedEvents)
 
         val keepManual = item.bundle.isManualCover && !forceClearManual
@@ -391,9 +408,10 @@ class AlertBundlerRepository(
         val priorities = priorityDao.getPrioritiesSnapshot()
         val updatedItem = bundleDao.getBundleWithEvents(bundle.id)!!
         val sel = CameraPriorityMatcher.selectCover(
-            updatedItem.sortedEvents,
-            priorities,
-            rule.thumbnailPriority
+            events = updatedItem.sortedEvents,
+            orderedPriorities = priorities,
+            mode = rule.thumbnailPriority,
+            preferFacesForCover = true
         )
         eventDao.updateEvents(sel.updatedEvents)
         val keepManual = updatedItem.bundle.isManualCover
@@ -439,7 +457,8 @@ class AlertBundlerRepository(
         sameAlertWindowMs: Long = AlertUpdateMatcher.DEFAULT_UPDATE_WINDOW_MS,
         continueWindowSeconds: Int = 180,
         lastPostTimeMillis: Long = 0L,
-        isFromMissedScan: Boolean = false
+        isFromMissedScan: Boolean = false,
+        preferFacesForCover: Boolean = true
     ): LiveCaptureResult {
         val validPostTimeMillis = lastPostTimeMillis.coerceAtLeast(0L)
         val nowMillis = System.currentTimeMillis()
@@ -466,32 +485,53 @@ class AlertBundlerRepository(
         )
 
         if (existingEvent != null && isSameAlertUpdate) {
-            val improvedImage = if (imageRef.isNotBlank()) imageRef else existingEvent.imageRef
-            if (imageRef.isNotBlank() && existingEvent.imageRef.isNotBlank() && existingEvent.imageRef != imageRef) {
-                ImageUtils.deletePrivateThumbnail(existingEvent.imageRef)
-            }
             val mergedSearch = listOf(existingEvent.searchText, searchText)
                 .filter { it.isNotBlank() }
                 .distinct()
                 .joinToString(" ")
-            eventDao.updateEvent(
-                existingEvent.copy(
+            val hasBothDistinctImages = existingEvent.imageRef.isNotBlank() &&
+                imageRef.isNotBlank() &&
+                existingEvent.imageRef != imageRef
+
+            val resultEventId = if (hasBothDistinctImages) {
+                // Keep every captured picture in the bundle, including updated images for the same alert.
+                val newImageEvent = CameraEventEntity(
+                    id = "ev_${UUID.randomUUID().toString().take(8)}",
+                    bundleId = existingEvent.bundleId,
                     cameraZone = title.ifBlank { existingEvent.cameraZone },
                     caption = caption.ifBlank { existingEvent.caption },
-                    imageRef = improvedImage,
+                    imageRef = imageRef,
+                    capturedAtMillis = maxOf(postedAtMillis, existingEvent.capturedAtMillis + 1L),
+                    sourceKey = sourceKey,
                     searchText = mergedSearch,
+                    waveNumber = existingEvent.waveNumber,
                     lastPostTimeMillis = maxOf(existingEvent.lastPostTimeMillis, validPostTimeMillis)
                 )
-            )
+                eventDao.insertEvent(newImageEvent)
+                newImageEvent.id
+            } else {
+                val improvedImage = if (imageRef.isNotBlank()) imageRef else existingEvent.imageRef
+                eventDao.updateEvent(
+                    existingEvent.copy(
+                        cameraZone = title.ifBlank { existingEvent.cameraZone },
+                        caption = caption.ifBlank { existingEvent.caption },
+                        imageRef = improvedImage,
+                        searchText = mergedSearch,
+                        lastPostTimeMillis = maxOf(existingEvent.lastPostTimeMillis, validPostTimeMillis)
+                    )
+                )
+                existingEvent.id
+            }
             val bundle = bundleDao.getBundleWithEvents(existingEvent.bundleId)
             if (bundle != null) {
                 val updated = applyPriorityToBundle(
                     bundleId = bundle.bundle.id,
-                    preserveCollectingStatus = true
+                    preserveCollectingStatus = true,
+                    preferFacesForCover = preferFacesForCover
                 ) ?: bundle
                 return LiveCaptureResult(
                     bundle = updated,
-                    eventId = existingEvent.id,
+                    eventId = resultEventId,
                     isUpdate = true,
                     wasExtended = bundle.bundle.status == BundleStatus.READY,
                     isSwiped = updated.bundle.isSwiped,
@@ -640,9 +680,10 @@ class AlertBundlerRepository(
         val priorities = priorityDao.getPrioritiesSnapshot()
         val updatedItem = bundleDao.getBundleWithEvents(bundle.id)!!
         val sel = CameraPriorityMatcher.selectCover(
-            updatedItem.sortedEvents,
-            priorities,
-            rule.thumbnailPriority
+            events = updatedItem.sortedEvents,
+            orderedPriorities = priorities,
+            mode = rule.thumbnailPriority,
+            preferFacesForCover = preferFacesForCover
         )
         eventDao.updateEvents(sel.updatedEvents)
         val keepManual = updatedItem.bundle.isManualCover
@@ -732,13 +773,22 @@ class AlertBundlerRepository(
      * Marks a collecting bundle READY, starts the sliding follow-up window (default 3 min),
      * and re-runs device title priority across all collected events.
      */
-    suspend fun finalizeBundle(bundleId: String, continueWindowSeconds: Int = 180): BundleWithEvents? {
+    suspend fun finalizeBundle(
+        bundleId: String,
+        continueWindowSeconds: Int = 180,
+        preferFacesForCover: Boolean = true
+    ): BundleWithEvents? {
         val item = bundleDao.getBundleWithEvents(bundleId) ?: return null
         if (item.events.isEmpty()) return item
         val rule = ruleDao.getRuleById(item.bundle.ruleId)
         val priorities = priorityDao.getPrioritiesSnapshot()
         val mode = rule?.thumbnailPriority ?: ThumbnailPriority.PRIORITY_ORDER
-        val sel = CameraPriorityMatcher.selectCover(item.sortedEvents, priorities, mode)
+        val sel = CameraPriorityMatcher.selectCover(
+            events = item.sortedEvents,
+            orderedPriorities = priorities,
+            mode = mode,
+            preferFacesForCover = preferFacesForCover
+        )
         eventDao.updateEvents(sel.updatedEvents)
 
         val nowMillis = System.currentTimeMillis()
@@ -782,12 +832,56 @@ class AlertBundlerRepository(
 
     suspend fun getAllReferencedImageRefs(): Set<String> = eventDao.getAllImageRefs().toSet()
 
+    suspend fun recordFaceScanResult(
+        eventId: String,
+        scanResult: FaceScanResult,
+        preferFacesForCover: Boolean = true
+    ): FaceScanUpdateOutcome? {
+        val event = eventDao.getEventById(eventId) ?: return null
+        eventDao.updateFaceScanResult(
+            eventId = eventId,
+            status = scanResult.status.name,
+            faceFound = scanResult.faceFound,
+            faceScore = scanResult.bestScore,
+            faceCount = scanResult.faceCount
+        )
+        val before = bundleDao.getBundleWithEvents(event.bundleId) ?: return null
+        val prevBestId = before.bundle.bestEventId
+        if (scanResult.status == FaceScanStatus.FAILED || before.bundle.isManualCover || !preferFacesForCover) {
+            return FaceScanUpdateOutcome(
+                bundle = before,
+                previousBestEventId = prevBestId,
+                newBestEventId = prevBestId,
+                coverChanged = false
+            )
+        }
+        val after = applyPriorityToBundle(
+            bundleId = event.bundleId,
+            preserveCollectingStatus = true,
+            preferFacesForCover = preferFacesForCover
+        ) ?: before
+        return FaceScanUpdateOutcome(
+            bundle = after,
+            previousBestEventId = prevBestId,
+            newBestEventId = after.bundle.bestEventId,
+            coverChanged = after.bundle.bestEventId != prevBestId
+        )
+    }
+
+    suspend fun getPrioritiesSnapshot(): List<CameraPriorityEntity> =
+        priorityDao.getPrioritiesSnapshot()
+
+    suspend fun getEventById(eventId: String): CameraEventEntity? =
+        eventDao.getEventById(eventId)
+
     suspend fun createBundleFromImages(
         rule: AppRuleEntity,
         title: String,
         frames: List<Triple<String, String, String>>,
         nowMillis: Long = System.currentTimeMillis(),
-        continueWindowSeconds: Int = 180
+        continueWindowSeconds: Int = 180,
+        faceResults: List<FaceScanResult>? = null,
+        preferFacesForCover: Boolean = true
     ): BundleWithEvents {
         val extendDurationMs = continueWindowSeconds.coerceIn(60, 600) * 1000L
         val priorities = priorityDao.getPrioritiesSnapshot()
@@ -804,6 +898,7 @@ class AlertBundlerRepository(
             val lastExistingTs = existingBundleWithEvents.events.maxOfOrNull { it.capturedAtMillis } ?: nowMillis
             val baseStart = maxOf(nowMillis, lastExistingTs + 1_000L)
             val newEvents = frames.mapIndexed { index, (zone, caption, imageRef) ->
+                val scan = faceResults?.getOrNull(index)
                 CameraEventEntity(
                     id = "ev_${UUID.randomUUID().toString().take(8)}",
                     bundleId = targetId,
@@ -811,12 +906,21 @@ class AlertBundlerRepository(
                     caption = caption,
                     imageRef = imageRef,
                     capturedAtMillis = baseStart + index * 1_000L,
-                    waveNumber = nextWave
+                    waveNumber = nextWave,
+                    faceScanStatus = scan?.status?.name ?: FaceScanStatus.UNSCANNED.name,
+                    faceFound = scan?.faceFound ?: false,
+                    faceScore = scan?.bestScore ?: 0f,
+                    faceCount = scan?.faceCount ?: 0
                 )
             }
             eventDao.insertEvents(newEvents)
             val combinedEvents = existingBundleWithEvents.events + newEvents
-            val sel = CameraPriorityMatcher.selectCover(combinedEvents, priorities, rule.thumbnailPriority)
+            val sel = CameraPriorityMatcher.selectCover(
+                events = combinedEvents,
+                orderedPriorities = priorities,
+                mode = rule.thumbnailPriority,
+                preferFacesForCover = preferFacesForCover
+            )
             eventDao.updateEvents(sel.updatedEvents)
             val keepManual = existingBundleWithEvents.bundle.isManualCover
             val resolvedBestId = if (keepManual) existingBundleWithEvents.bundle.bestEventId else sel.bestEventId
@@ -847,6 +951,7 @@ class AlertBundlerRepository(
 
         val newId = "bundle_${UUID.randomUUID().toString().take(8)}"
         val rawEvents = frames.mapIndexed { index, (zone, caption, imageRef) ->
+            val scan = faceResults?.getOrNull(index)
             CameraEventEntity(
                 id = "ev_${UUID.randomUUID().toString().take(8)}",
                 bundleId = newId,
@@ -854,10 +959,19 @@ class AlertBundlerRepository(
                 caption = caption,
                 imageRef = imageRef,
                 capturedAtMillis = nowMillis + index * 1_000L,
-                waveNumber = 0
+                waveNumber = 0,
+                faceScanStatus = scan?.status?.name ?: FaceScanStatus.UNSCANNED.name,
+                faceFound = scan?.faceFound ?: false,
+                faceScore = scan?.bestScore ?: 0f,
+                faceCount = scan?.faceCount ?: 0
             )
         }
-        val sel = CameraPriorityMatcher.selectCover(rawEvents, priorities, rule.thumbnailPriority)
+        val sel = CameraPriorityMatcher.selectCover(
+            events = rawEvents,
+            orderedPriorities = priorities,
+            mode = rule.thumbnailPriority,
+            preferFacesForCover = preferFacesForCover
+        )
         val winnerEvent = sel.updatedEvents.firstOrNull { it.id == sel.bestEventId }
         val bundleTitle = CameraPriorityMatcher.resolveBundleTitle(
             events = sel.updatedEvents,
@@ -992,6 +1106,9 @@ class AlertBundlerRepository(
         bundleDao.deleteAllActiveBundles()
         return activeIds
     }
+
+    suspend fun clearSimulatedBundles(): Int =
+        bundleDao.deleteAllSimulatedBundles()
 
     suspend fun pruneOldBundles(
         retentionDays: Int,

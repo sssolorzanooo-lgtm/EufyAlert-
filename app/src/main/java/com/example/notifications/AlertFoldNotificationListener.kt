@@ -823,7 +823,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
                 sameAlertWindowMs = sameAlertWindowMs,
                 continueWindowSeconds = prefs.continueBundleWindowSeconds,
                 lastPostTimeMillis = rawPostTimeMillis,
-                isFromMissedScan = isFromMissedScan
+                isFromMissedScan = isFromMissedScan,
+                preferFacesForCover = prefs.preferFacesForCover
             )
             // Link the copied PendingIntent to the exact Room event ID returned (never via
             // sourceKey lookup, which can collide when an app reuses its notification ID).
@@ -882,6 +883,52 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             )
         } else if (updatedBundle.bundle.status == BundleStatus.READY) {
             RingingExpiryScheduler.scheduleOrUpdate(applicationContext, updatedBundle)
+        }
+
+        // Scan the full saved picture off the main thread AFTER posting so the notification
+        // is never delayed. Updates the cover silently only if still showing.
+        if (savedImageRef.isNotBlank() && prefs.preferFacesForCover) {
+            serviceScope.launch(Dispatchers.IO) {
+                scanAndUpdateCoverAsync(
+                    eventId = captureResult.eventId,
+                    imageRef = savedImageRef
+                )
+            }
+        }
+    }
+
+    internal suspend fun scanAndUpdateCoverAsync(
+        eventId: String,
+        imageRef: String
+    ): Boolean {
+        return try {
+            val scanResult = com.example.data.FaceDetectorProvider.engine.scanImageRef(
+                applicationContext,
+                imageRef
+            )
+            val prefs = prefsRepository.preferences.first()
+            val outcome = bundleMutex.withLock {
+                repository.recordFaceScanResult(
+                    eventId = eventId,
+                    scanResult = scanResult,
+                    preferFacesForCover = prefs.preferFacesForCover
+                )
+            } ?: return false
+            if (!outcome.coverChanged || outcome.bundle.bundle.isSwiped || outcome.bundle.bundle.isManualCover) {
+                return false
+            }
+            notificationPublisher.updateBundleCoverSilentlyIfActive(
+                item = outcome.bundle,
+                ringerIconKey = prefs.ringerIconKey,
+                maxOtherRows = prefs.maxShadeExtraRows,
+                showOverflowLink = prefs.showNotifOverflowLink,
+                compactGridLargeBundles = prefs.compactGridLargeBundles
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Async face scan failed for eventId=$eventId; keeping current cover", e)
+            false
         }
     }
 
@@ -1037,7 +1084,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             if (current.bundle.status != BundleStatus.COLLECTING) return@withLock null
             repository.finalizeBundle(
                 bundleId = bundleId,
-                continueWindowSeconds = prefs.continueBundleWindowSeconds
+                continueWindowSeconds = prefs.continueBundleWindowSeconds,
+                preferFacesForCover = prefs.preferFacesForCover
             )
         } ?: return
 

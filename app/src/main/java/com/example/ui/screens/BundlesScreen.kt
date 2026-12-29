@@ -135,6 +135,7 @@ fun BundlesScreen(
     onOpenEndedRingingDoorbell: (BundleWithEvents) -> Unit = {},
     onGoToRules: () -> Unit,
     onClearAllBundles: () -> Unit,
+    onClearSimulatedBundles: () -> Unit = {},
     ringerIconKey: String = RingerIconOption.DEFAULT.key,
     expandedDayKeys: Set<String> = emptySet(),
     onToggleDayExpanded: (String) -> Unit = {},
@@ -225,8 +226,10 @@ fun BundlesScreen(
             .testTag("bundles_list")
     ) {
         item(key = "header") {
+            val simulatedCount = bundles.count { it.isSimulated }
             BundlesHeader(
                 bundleCount = bundles.size,
+                simulatedCount = simulatedCount,
                 totalAlertsFolded = totalAlertsFolded,
                 notificationsSaved = notificationsSaved,
                 hasNotificationPermission = hasNotificationPermission,
@@ -235,7 +238,8 @@ fun BundlesScreen(
                 onPermissionResult = onPermissionResult,
                 onOpenNotificationAccess = onOpenNotificationAccess,
                 onOpenAppNotificationSettings = onOpenAppNotificationSettings,
-                onRequestClear = { showClearDialog = true }
+                onRequestClear = { showClearDialog = true },
+                onClearSimulated = onClearSimulatedBundles
             )
         }
 
@@ -330,6 +334,7 @@ fun BundlesScreen(
 @Composable
 private fun BundlesHeader(
     bundleCount: Int,
+    simulatedCount: Int,
     totalAlertsFolded: Int,
     notificationsSaved: Int,
     hasNotificationPermission: Boolean,
@@ -338,7 +343,8 @@ private fun BundlesHeader(
     onPermissionResult: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenAppNotificationSettings: () -> Unit,
-    onRequestClear: () -> Unit
+    onRequestClear: () -> Unit,
+    onClearSimulated: () -> Unit
 ) {
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -370,27 +376,47 @@ private fun BundlesHeader(
 
             if (bundleCount > 0) {
                 Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onRequestClear,
-                    border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.5f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("header_clear_bundles_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Clear all bundles",
-                        tint = AlertCoral,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Clear",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AlertCoral
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (simulatedCount > 0) {
+                        OutlinedButton(
+                            onClick = onClearSimulated,
+                            border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.55f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("header_clear_simulated_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_clear_simulated),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SignalAmber,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onRequestClear,
+                        border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("header_clear_bundles_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear all bundles",
+                            tint = AlertCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AlertCoral
+                        )
+                    }
                 }
             }
         }
@@ -766,6 +792,23 @@ private fun AlertBundleCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (item.isSimulated) {
+                                Surface(
+                                    color = AmberContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .border(1.dp, SignalAmber.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                        .testTag("bundle_simulated_badge_${bundle.id}")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.badge_simulated),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SignalAmber,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             Surface(
                                 color = if (isCollecting) AmberContainer else ElevatedContainer,
                                 shape = RoundedCornerShape(8.dp)
@@ -921,6 +964,21 @@ private fun AlertBundleCard(
                                 .align(Alignment.TopEnd)
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
+                            if (item.isSimulated) {
+                                Surface(
+                                    color = SignalAmber.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("bundle_expanded_simulated_badge_${bundle.id}")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.badge_simulated),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianCanvas,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                             if (isCollecting || bundle.isManualCover) {
                                 Surface(
                                     color = badgeColor.copy(alpha = 0.92f),

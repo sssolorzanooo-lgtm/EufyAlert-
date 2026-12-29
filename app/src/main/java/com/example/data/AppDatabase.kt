@@ -362,6 +362,25 @@ interface AlertBundleDao {
     @Query("DELETE FROM alert_bundles WHERE status != 'DISMISSED'")
     suspend fun deleteAllActiveBundles()
 
+    @Query(
+        """
+        SELECT * FROM alert_bundles
+        WHERE status != 'DISMISSED'
+          AND EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id)
+          AND NOT EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        """
+    )
+    suspend fun getActiveSimulatedBundlesSnapshot(): List<AlertBundleEntity>
+
+    @Query(
+        """
+        DELETE FROM alert_bundles
+        WHERE EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id)
+          AND NOT EXISTS (SELECT 1 FROM camera_events e WHERE e.bundleId = alert_bundles.id AND e.sourceKey != '')
+        """
+    )
+    suspend fun deleteAllSimulatedBundles(): Int
+
     @Query("DELETE FROM alert_bundles")
     suspend fun clearAll()
 
@@ -409,6 +428,27 @@ interface CameraEventDao {
 
     @Update
     suspend fun updateEvents(events: List<CameraEventEntity>)
+
+    @Query("SELECT * FROM camera_events WHERE id = :eventId LIMIT 1")
+    suspend fun getEventById(eventId: String): CameraEventEntity?
+
+    @Query(
+        """
+        UPDATE camera_events
+        SET faceScanStatus = :status,
+            faceFound = :faceFound,
+            faceScore = :faceScore,
+            faceCount = :faceCount
+        WHERE id = :eventId
+        """
+    )
+    suspend fun updateFaceScanResult(
+        eventId: String,
+        status: String,
+        faceFound: Boolean,
+        faceScore: Float,
+        faceCount: Int
+    )
 
     @Query("SELECT * FROM camera_events WHERE sourceKey = :sourceKey ORDER BY capturedAtMillis DESC LIMIT 1")
     suspend fun findBySourceKey(sourceKey: String): CameraEventEntity?
@@ -461,7 +501,7 @@ interface CameraEventDao {
         AlertBundleEntity::class,
         CameraEventEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(AlertFoldConverters::class)
@@ -507,6 +547,15 @@ abstract class AlertFoldDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE camera_events ADD COLUMN faceScanStatus TEXT NOT NULL DEFAULT 'UNSCANNED'")
+                db.execSQL("ALTER TABLE camera_events ADD COLUMN faceFound INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE camera_events ADD COLUMN faceScore REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE camera_events ADD COLUMN faceCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AlertFoldDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -514,7 +563,14 @@ abstract class AlertFoldDatabase : RoomDatabase() {
                     AlertFoldDatabase::class.java,
                     "alertfold.db"
                 )
-                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
+                    )
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5, 6)
                     .build()
                     .also { INSTANCE = it }

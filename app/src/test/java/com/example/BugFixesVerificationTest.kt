@@ -279,7 +279,8 @@ class BugFixesVerificationTest {
                 AlertFoldDatabase.MIGRATION_8_9,
                 AlertFoldDatabase.MIGRATION_9_10,
                 AlertFoldDatabase.MIGRATION_10_11,
-                AlertFoldDatabase.MIGRATION_11_12
+                AlertFoldDatabase.MIGRATION_11_12,
+                AlertFoldDatabase.MIGRATION_12_13
             )
             .allowMainThreadQueries()
             .build()
