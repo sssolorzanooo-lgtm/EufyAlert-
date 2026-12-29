@@ -35,15 +35,11 @@
 
     <!-- Simulate Screen -->
     <string name="simulate_title">Burst Lab</string>
-    <string name="simulate_subtitle">Pick several photos as a burst from one camera to preview face detection and cover selection offline.</string>
-    <string name="simulate_custom_title">Single-Camera Burst</string>
-    <string name="simulate_custom_desc">Pick photos via the private Android Photo Picker, put them in order, and compare face preference on or off without changing your saved setting or touching real notifications.</string>
+    <string name="simulate_subtitle">Pick your own photos and tag device titles to preview how your Device Order selects the cover thumbnail.</string>
+    <string name="simulate_custom_title">Custom Notification Burst</string>
+    <string name="simulate_custom_desc">Pick 2–4 photos via the private Android Photo Picker and assign notification titles (cameras, door sensors, alarms, etc.) to preview how your priority list selects the cover.</string>
     <string name="simulate_pick_photos">Pick Photos</string>
-    <string name="simulate_add_more_photos">Add Photos</string>
     <string name="simulate_run_scenario">Fold Burst</string>
-    <string name="simulate_save_bundle">Save as Simulated Bundle</string>
-    <string name="simulate_compare_title">Prefer faces (comparison only)</string>
-    <string name="simulate_compare_subtitle">Compare on vs off here without changing your saved Settings switch.</string>
 
     <!-- Rules Screen -->
     <string name="rules_title">Rules &amp; Order</string>

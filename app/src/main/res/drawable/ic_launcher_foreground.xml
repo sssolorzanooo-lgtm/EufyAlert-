@@ -4,32 +4,33 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Entire logo scaled 30% smaller (0.70x) and re-centered on (54, 54) -->
     <!-- Minimalist upper stacked-fold chevron mark representing grouped alerts -->
     <path
-        android:pathData="M42.5,35.0 L54.0,25.0 L65.5,35.0"
+        android:pathData="M45.95,41.58 L54.0,34.58 L62.05,41.58"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.1" />
+        android:strokeWidth="2.87" />
 
     <!-- Open "e" dial ring matching the notification icon's tighter 44-degree gap (-47° to -3°) -->
     <path
-        android:pathData="M63.55,46.76 A14.0,14.0 0 1,0 67.98,56.27"
+        android:pathData="M60.68,49.81 A9.8,9.8 0 1,0 63.79,56.47"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
-        android:strokeWidth="4.1" />
+        android:strokeWidth="2.87" />
 
     <!-- Inner diagonal arm matching the notification icon's -25° angle and proportions -->
     <path
-        android:pathData="M54.0,57.0 L63.77,52.44"
+        android:pathData="M54.0,56.98 L60.84,53.78"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
-        android:strokeWidth="3.55" />
+        android:strokeWidth="2.49" />
 
-    <!-- Straight base line underneath, matching the "e" thickness and exact outer width (37.95..70.05) -->
+    <!-- Straight base line underneath, matching the "e" thickness and exact outer width (42.77..65.23) -->
     <path
-        android:pathData="M40.0,80.5 L68.0,80.5"
+        android:pathData="M44.2,73.43 L63.8,73.43"
         android:strokeColor="#041A26"
         android:strokeLineCap="round"
-        android:strokeWidth="4.1" />
+        android:strokeWidth="2.87" />
 </vector>

@@ -126,7 +126,6 @@ class MainActivity : ComponentActivity() {
 fun EufyAlertApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val saveThumbnailState by viewModel.saveThumbnailState.collectAsStateWithLifecycle()
-    val simulateLabState by viewModel.simulateLabState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val restorePickerLauncher = rememberLauncherForActivityResult(
@@ -326,17 +325,8 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             cameraPriorities = state.cameraPriorities,
                             selectedRuleId = state.selectedRuleIdForSim,
                             isSimulationRunning = state.activeSimulation?.isRunning == true,
-                            labState = simulateLabState,
-                            simulatedBundlesCount = state.bundles.count { it.isSimulated },
                             onSelectRule = viewModel::selectSimulationRule,
-                            onSelectCameraTitle = viewModel::selectSimulateCamera,
-                            onToggleComparePreferFaces = viewModel::setSimulateComparePreferFaces,
-                            onAddPhotos = viewModel::addSimulatePhotos,
-                            onMovePhoto = viewModel::moveSimulatePhoto,
-                            onRemovePhoto = viewModel::removeSimulatePhoto,
-                            onClearDraft = viewModel::clearSimulateDraft,
-                            onSaveAsSimulatedBundle = viewModel::saveSimulateLabAsBundle,
-                            onClearSimulatedBundles = viewModel::clearSimulatedBundlesOnly,
+                            onCustomBurstSubmitted = viewModel::runCustomPhotoBurst,
                             modifier = contentModifier
                         )
                         AppTab.RULES -> RulesScreen(

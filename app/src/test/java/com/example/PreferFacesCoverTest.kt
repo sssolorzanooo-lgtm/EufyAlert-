@@ -36,9 +36,6 @@ import com.example.data.UserPreferencesRepository
 import com.example.notifications.AlertFoldNotificationListener
 import com.example.notifications.LocalNotificationPublisher
 import com.example.ui.MainViewModel
-import com.example.ui.SimulateLabState
-import com.example.ui.SimulatePhotoItem
-import com.example.ui.evaluateSimulateLab
 import com.example.ui.screens.BundlesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SimulateScreen
@@ -77,6 +74,14 @@ class PreferFacesCoverTest {
     private lateinit var prefsRepository: UserPreferencesRepository
     private lateinit var notifManager: NotificationManager
     private lateinit var thumbsDir: File
+    private val viewModelStore = androidx.lifecycle.ViewModelStore()
+    private var nextVmKey = 0
+
+    private fun createViewModel(): MainViewModel {
+        val vm = MainViewModel(app)
+        viewModelStore.put("vm_${nextVmKey++}", vm)
+        return vm
+    }
 
     @Before
     fun setUp() {
@@ -95,7 +100,7 @@ class PreferFacesCoverTest {
         FaceDetectorProvider.resetToDefault()
         notifManager.cancelAll()
         runBlocking(Dispatchers.IO) {
-            db.clearAllTables()
+            db.alertBundleDao().clearAll()
             repository.ensureSeeded()
             prefsRepository.setPreferFacesForCover(true)
         }
@@ -103,11 +108,13 @@ class PreferFacesCoverTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         FaceDetectorProvider.resetToDefault()
         notifManager.cancelAll()
         thumbsDir.deleteRecursively()
-        runBlocking(Dispatchers.IO) {
-            db.clearAllTables()
+        runBlocking {
+            db.alertBundleDao().clearAll()
             prefsRepository.setPreferFacesForCover(true)
         }
     }
@@ -518,36 +525,105 @@ class PreferFacesCoverTest {
     // --- 7. Simulate tab & Bundles simulated badge / clear-only-simulated ---
 
     @Test
-    fun `simulate lab compare switch and ordering use shared selector without changing saved pref`() = runBlocking {
+    fun `runCustomPhotoBurst posts simulated drawer notification and updates cover silently when faces scanned`() = runBlocking {
         prefsRepository.setPreferFacesForCover(true)
-        val vm = MainViewModel(app)
-        waitUntil { vm.simulateLabState.value.hasInitializedCompare }
+        prefsRepository.setAutoNotifyEnabled(true)
+        val img1 = createTempImageFile("sim_burst_1.jpg", width = 120, height = 90)
+        val img2 = createTempImageFile("sim_burst_2.jpg", width = 240, height = 180)
+        val uri1 = Uri.parse(img1)
+        val uri2 = Uri.parse(img2)
 
-        // Toggle comparison switch OFF; saved setting must stay ON.
-        vm.setSimulateComparePreferFaces(false)
-        assertFalse(vm.simulateLabState.value.comparePreferFaces)
-        assertTrue(prefsRepository.preferences.first().preferFacesForCover)
+        val scanGate = java.util.concurrent.CountDownLatch(1)
+        val targetImageRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        FaceDetectorProvider.engine = object : FaceDetectorEngine {
+            override suspend fun scanImageRef(context: Context, imageRef: String): FaceScanResult {
+                scanGate.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                return if (imageRef == targetImageRef.get()) {
+                    FaceScanResult(FaceScanStatus.SCANNED, faceFound = true, faceCount = 1, bestScore = 0.91f)
+                } else {
+                    FaceScanResult.noFace()
+                }
+            }
+        }
 
-        // Compare output via shared evaluateSimulateLab helper.
-        val labItems = listOf(
-            SimulatePhotoItem(
-                id = "p1", uriString = "file:///1.jpg", imageRef = "file:///1.jpg",
-                scanResult = FaceScanResult(FaceScanStatus.SCANNED, true, 1, 0.90f)
+        val vm = createViewModel()
+        vm.runCustomPhotoBurst(listOf(uri1 to "Doorbell", uri2 to "Doorbell"))
+        waitUntil {
+            notifManager.activeNotifications.isNotEmpty() &&
+                repository.getAllBundlesWithEventsSnapshot().any { it.isSimulated }
+        }
+
+        val simBundle = repository.getAllBundlesWithEventsSnapshot().first { it.isSimulated }
+        assertTrue("Expected simulated bundle flag", simBundle.isSimulated)
+        val notifId = LocalNotificationPublisher.safeNotificationId(simBundle.bundle.notificationId)
+        assertTrue("Expected drawer notification posted immediately", notifManager.activeNotifications.any { it.id == notifId })
+
+        val ordered = simBundle.events.sortedBy { it.capturedAtMillis }
+        val firstEvent = ordered[0]
+        val secondEvent = ordered[1]
+
+        // Release detector so background scan completes with second image scoring higher.
+        targetImageRef.set(secondEvent.imageRef)
+        scanGate.countDown()
+
+        waitUntil {
+            repository.getBundleWithEvents(simBundle.bundle.id)?.bundle?.bestEventId == secondEvent.id
+        }
+        val updated = repository.getBundleWithEvents(simBundle.bundle.id)!!
+        assertEquals(secondEvent.id, updated.bundle.bestEventId)
+        assertTrue(notifManager.activeNotifications.any { it.id == notifId })
+        assertEquals(firstEvent.id, updated.events.minByOrNull { it.capturedAtMillis }!!.id)
+    }
+
+    @Test
+    fun `scanEventsAndUpdateCoverSilently updates active notification only and never reposts removed`() = runBlocking {
+        val rule = repository.getRule("rule_eufy")!!
+        val img1 = createTempImageFile("vm_scan_1.jpg")
+        val img2 = createTempImageFile("vm_scan_2.jpg")
+        val bundle = repository.createBundleFromImages(
+            rule = rule,
+            title = "Custom Camera Burst",
+            frames = listOf(
+                Triple("Doorbell", "Snapshot #1", img1),
+                Triple("Doorbell", "Snapshot #2", img2)
             ),
-            SimulatePhotoItem(
-                id = "p2", uriString = "file:///2.jpg", imageRef = "file:///2.jpg",
-                scanResult = FaceScanResult.noFace()
-            )
+            preferFacesForCover = true
         )
-        val priorities = CameraPriorityMatcher.defaultEntities()
-        val withFacesOn = evaluateSimulateLab(
-            SimulateLabState("Doorbell", labItems, comparePreferFaces = true), priorities
-        )!!
-        val withFacesOff = evaluateSimulateLab(
-            SimulateLabState("Doorbell", labItems, comparePreferFaces = false), priorities
-        )!!
-        assertEquals("p1", withFacesOn.bestEventId)
-        assertEquals("p2", withFacesOff.bestEventId)
+        val firstEvent = bundle.events.minByOrNull { it.capturedAtMillis }!!
+        val secondEvent = bundle.events.maxByOrNull { it.capturedAtMillis }!!
+        val vm = createViewModel()
+        val publisher = LocalNotificationPublisher(context)
+
+        // When notification is NOT active, cover updates in DB but notification is NOT reposted.
+        notifManager.cancelAll()
+        FaceDetectorProvider.engine = object : FaceDetectorEngine {
+            override suspend fun scanImageRef(context: Context, imageRef: String): FaceScanResult =
+                if (imageRef == firstEvent.imageRef) {
+                    FaceScanResult(FaceScanStatus.SCANNED, faceFound = true, faceCount = 1, bestScore = 0.50f)
+                } else {
+                    FaceScanResult.noFace()
+                }
+        }
+        vm.scanEventsAndUpdateCoverSilently(listOf(firstEvent))
+        assertEquals(0, notifManager.activeNotifications.size)
+
+        // Now post notification and scan second image with strictly higher score -> updates silently.
+        assertTrue(publisher.publishBundleNotification(repository.getBundleWithEvents(bundle.bundle.id)!!))
+        val notifId = LocalNotificationPublisher.safeNotificationId(bundle.bundle.notificationId)
+        assertTrue(notifManager.activeNotifications.any { it.id == notifId })
+
+        FaceDetectorProvider.engine = object : FaceDetectorEngine {
+            override suspend fun scanImageRef(context: Context, imageRef: String): FaceScanResult =
+                if (imageRef == secondEvent.imageRef) {
+                    FaceScanResult(FaceScanStatus.SCANNED, faceFound = true, faceCount = 1, bestScore = 0.92f)
+                } else {
+                    FaceScanResult.noFace()
+                }
+        }
+        val changed = vm.scanEventsAndUpdateCoverSilently(listOf(secondEvent))
+        assertTrue(changed)
+        assertEquals(secondEvent.id, repository.getBundleWithEvents(bundle.bundle.id)!!.bundle.bestEventId)
+        assertTrue(notifManager.activeNotifications.any { it.id == notifId })
     }
 
     @Test
@@ -567,7 +643,7 @@ class PreferFacesCoverTest {
             frames = listOf(Triple("Doorbell", "Photo #1", simImg))
         )
 
-        val vm = MainViewModel(app)
+        val vm = createViewModel()
         vm.clearSimulatedBundlesOnly()
         waitUntil {
             repository.getBundleWithEvents(simBundle.bundle.id) == null &&
@@ -580,18 +656,7 @@ class PreferFacesCoverTest {
     }
 
     @Test
-    fun `simulate screen displays face status score cover badge reason and compare switch`() {
-        val items = listOf(
-            SimulatePhotoItem(
-                id = "s1", uriString = "drawable:img_cam_porch_clear", imageRef = "drawable:img_cam_porch_clear",
-                scanResult = FaceScanResult(FaceScanStatus.SCANNED, true, 1, 0.82f)
-            ),
-            SimulatePhotoItem(
-                id = "s2", uriString = "drawable:img_cam_driveway_far", imageRef = "drawable:img_cam_driveway_far",
-                scanResult = FaceScanResult.noFace()
-            )
-        )
-        val lab = SimulateLabState("Doorbell", items, comparePreferFaces = true, hasInitializedCompare = true)
+    fun `simulate screen shows custom photo burst picker without face detection controls`() {
         composeRule.setContent {
             EufyAlertTheme {
                 SimulateScreen(
@@ -599,18 +664,15 @@ class PreferFacesCoverTest {
                     cameraPriorities = CameraPriorityMatcher.defaultEntities(),
                     selectedRuleId = "rule_eufy",
                     isSimulationRunning = false,
-                    labState = lab,
-                    simulatedBundlesCount = 1,
-                    onSelectRule = {}
+                    onSelectRule = {},
+                    onCustomBurstSubmitted = {}
                 )
             }
         }
-        composeRule.onNodeWithTag("simulate_compare_prefer_faces_switch").assertIsOn()
-        composeRule.onNodeWithTag("sim_photo_face_s1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("sim_photo_score_s1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("sim_photo_cover_badge_s1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("sim_photo_reason_s1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("sim_photo_face_s2", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Custom Notification Burst").assertIsDisplayed()
+        composeRule.onNodeWithTag("pick_custom_photos_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("simulate_compare_prefer_faces_switch").assertDoesNotExist()
+        composeRule.onNodeWithText("Prefer pictures with faces").assertDoesNotExist()
     }
 
     @Test
@@ -662,9 +724,9 @@ class PreferFacesCoverTest {
         assertTrue(clearSimClicked)
     }
 
-    private fun createTempImageFile(name: String): String {
+    private fun createTempImageFile(name: String, width: Int = 120, height: Int = 90): String {
         val file = File(thumbsDir, name)
-        val bmp = Bitmap.createBitmap(120, 90, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         FileOutputStream(file).use { out ->
             bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
         }
