@@ -1,6 +1,6 @@
 🔔 EufyAlert
 
-<img width="1344" height="756" alt="image_787df2ea-985e-484c-a11e-165b9de094a1" src="https://github.com/user-attachments/assets/83b15b91-e967-492d-8d98-02f293d16639" />
+<img width="1344" height="756" alt="image_fa25f161-3fa6-4b3e-b155-cd18b268c65c" src="https://github.com/user-attachments/assets/92b56029-2d2a-4482-b92e-0c3eaa07cf0e" />
 
 
 📱 What is EufyAlert?
