@@ -533,8 +533,8 @@ private fun CameraPriorityRow(
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = "Edit ${item.title}",
-                        tint = SignalAmber,
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
                 Switch(
