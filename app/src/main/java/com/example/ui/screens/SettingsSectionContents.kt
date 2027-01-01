@@ -211,10 +211,9 @@ internal fun StatusSectionContent(
 
     // Listener / Notification Access row
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 0.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -255,6 +254,7 @@ internal fun StatusSectionContent(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(10.dp))
         Button(
             onClick = onOpenNotificationAccess,
             colors = ButtonDefaults.buttonColors(
@@ -273,7 +273,7 @@ internal fun StatusSectionContent(
         }
         TextButton(
             onClick = onOpenRestrictedGuide,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
@@ -735,12 +735,6 @@ internal fun BundlingSectionContent(
                 )
             }
         }
-        Text(
-            text = "${minSettleSec}s – ${maxSettleSec}s · 1s steps",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
     }
 
     SettingsRowDivider()

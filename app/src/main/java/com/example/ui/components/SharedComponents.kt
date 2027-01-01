@@ -5,6 +5,11 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,15 +46,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -175,9 +196,28 @@ fun FrameInspectorSheet(
     hasCopiedAction: Boolean,
     onOpenEvent: () -> Unit,
     onSetAsCover: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenFullScreen: (
+        originBoundsInRoot: Rect?,
+        openedByPinch: Boolean,
+        initialScale: Float,
+        initialNormalizedOffsetX: Float,
+        initialNormalizedOffsetY: Float
+    ) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePinchFullScreen: (
+        scale: Float,
+        normalizedOffsetX: Float,
+        normalizedOffsetY: Float
+    ) -> Unit = { _, _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val canOpenFullScreen = event.imageRef.isNotBlank()
+    val openFullScreenHint = stringResource(R.string.inspector_open_fullscreen_hint)
+    var thumbnailBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var previewScale by remember { mutableFloatStateOf(1f) }
+    var previewOffset by remember { mutableStateOf(Offset.Zero) }
+    val latestOnOpenFullScreen by rememberUpdatedState(onOpenFullScreen)
+    val latestOnUpdatePinchFullScreen by rememberUpdatedState(onUpdatePinchFullScreen)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -228,11 +268,118 @@ fun FrameInspectorSheet(
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(16.dp))
                     .border(1.dp, SteelBorder, RoundedCornerShape(16.dp))
+                    .testTag("inspector_thumbnail_preview")
+                    .onGloballyPositioned { coordinates ->
+                        thumbnailBoundsInRoot = coordinates.boundsInRoot()
+                    }
+                    .semantics {
+                        if (canOpenFullScreen) {
+                            onClick(label = openFullScreenHint) {
+                                latestOnOpenFullScreen(thumbnailBoundsInRoot, false, 1f, 0f, 0f)
+                                true
+                            }
+                        }
+                    }
+                    .then(
+                        if (canOpenFullScreen) {
+                            Modifier.pointerInput(event.id, event.imageRef) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var hadMultiTouch = false
+                                    var openedByPinch = false
+                                    var liveScale = 1f
+                                    var liveNorm = Offset.Zero
+                                    var totalSingleMove = 0f
+                                    var singlePointerConsumed = false
+
+                                    do {
+                                        val pointerEvent = awaitPointerEvent()
+                                        val pressedChanges = pointerEvent.changes.filter { it.pressed }
+                                        if (pressedChanges.isEmpty()) break
+
+                                        if (pressedChanges.size >= 2) {
+                                            hadMultiTouch = true
+                                            val thumbSize = Size(size.width.toFloat(), size.height.toFloat())
+                                            val zoomChange = pointerEvent.calculateZoom()
+                                            val panChange = pointerEvent.calculatePan()
+                                            val centroid = pointerEvent.calculateCentroid(useCurrent = true)
+                                            liveScale = FullScreenImageMath.clampScale(liveScale * zoomChange)
+
+                                            if (!openedByPinch) {
+                                                val (_, newOffset) = FullScreenImageMath.zoomAroundPoint(
+                                                    currentScale = previewScale,
+                                                    currentOffset = previewOffset,
+                                                    targetScale = liveScale,
+                                                    focalPointInContainer = centroid,
+                                                    containerSize = thumbSize,
+                                                    fittedSize = thumbSize,
+                                                    panDelta = panChange
+                                                )
+                                                previewScale = liveScale
+                                                previewOffset = newOffset
+                                                liveNorm = FullScreenImageMath.pinchOriginToNormalizedOffset(
+                                                    centroidInThumbnail = centroid,
+                                                    thumbnailSize = thumbSize
+                                                )
+                                                if (liveScale >= FullScreenImageMath.PINCH_OPEN_THRESHOLD) {
+                                                    openedByPinch = true
+                                                    latestOnOpenFullScreen(
+                                                        thumbnailBoundsInRoot,
+                                                        true,
+                                                        liveScale,
+                                                        liveNorm.x,
+                                                        liveNorm.y
+                                                    )
+                                                }
+                                            } else {
+                                                val scaledW = (thumbSize.width * liveScale).coerceAtLeast(1f)
+                                                val scaledH = (thumbSize.height * liveScale).coerceAtLeast(1f)
+                                                liveNorm = Offset(
+                                                    x = (liveNorm.x - panChange.x / scaledW).coerceIn(-0.5f, 0.5f),
+                                                    y = (liveNorm.y - panChange.y / scaledH).coerceIn(-0.5f, 0.5f)
+                                                )
+                                                latestOnUpdatePinchFullScreen(
+                                                    liveScale,
+                                                    if (liveScale <= FullScreenImageMath.MIN_SCALE) 0f else liveNorm.x,
+                                                    if (liveScale <= FullScreenImageMath.MIN_SCALE) 0f else liveNorm.y
+                                                )
+                                            }
+
+                                            pointerEvent.changes.forEach { change ->
+                                                if (change.positionChanged()) change.consume()
+                                            }
+                                        } else if (!hadMultiTouch) {
+                                            if (pointerEvent.changes.any { it.isConsumed }) {
+                                                singlePointerConsumed = true
+                                            }
+                                            totalSingleMove += pointerEvent.calculatePan().getDistance()
+                                        }
+                                    } while (pointerEvent.changes.any { it.pressed })
+
+                                    previewScale = 1f
+                                    previewOffset = Offset.Zero
+                                    if (!hadMultiTouch && !singlePointerConsumed && totalSingleMove < touchSlop) {
+                                        latestOnOpenFullScreen(thumbnailBoundsInRoot, false, 1f, 0f, 0f)
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 CameraThumbnail(
                     imageRef = event.imageRef,
                     contentDescription = "${event.cameraZone} snapshot",
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = previewScale
+                            scaleY = previewScale
+                            translationX = previewOffset.x
+                            translationY = previewOffset.y
+                        }
                 )
                 if (isBestCover) {
                     Surface(

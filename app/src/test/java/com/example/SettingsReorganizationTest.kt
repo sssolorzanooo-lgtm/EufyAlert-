@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
@@ -427,6 +428,9 @@ class SettingsReorganizationTest {
         assertEquals(90, currentSec.intValue)
         composeTestRule.onNodeWithTag("settle_delay_value", useUnmergedTree = true)
             .assertTextContains("90s", substring = false)
+        composeTestRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Hub Settings").assertDoesNotExist()
+        composeTestRule.onNodeWithText("1s steps", substring = true).assertDoesNotExist()
 
         // Blank input reverts to current saved value without emitting a save.
         val countBeforeBlank = reportedValues.size

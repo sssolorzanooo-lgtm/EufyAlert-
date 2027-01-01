@@ -670,6 +670,8 @@ class PreferFacesCoverTest {
             }
         }
         composeRule.onNodeWithText("Custom Notification Burst").assertIsDisplayed()
+        composeRule.onNodeWithText("Pick 1 or more photos via the private Android Photo Picker", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Pick 2–4 photos", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("pick_custom_photos_button").assertIsDisplayed()
         composeRule.onNodeWithTag("simulate_compare_prefer_faces_switch").assertDoesNotExist()
         composeRule.onNodeWithText("Prefer pictures with faces").assertDoesNotExist()

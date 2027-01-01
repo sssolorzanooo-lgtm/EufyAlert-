@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun EufyAlertApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val fullScreenViewerState by viewModel.fullScreenViewerState.collectAsStateWithLifecycle()
     val saveThumbnailState by viewModel.saveThumbnailState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -455,8 +456,19 @@ fun EufyAlertApp(viewModel: MainViewModel) {
             onSetAsCover = {
                 viewModel.pinEventAsCover(inspectedBundle.bundle.id, inspectedEvent.id)
             },
-            onDismiss = viewModel::closeInspector
+            onDismiss = viewModel::closeInspector,
+            onOpenFullScreen = viewModel::openFullScreenViewer,
+            onUpdatePinchFullScreen = viewModel::updateFullScreenViewerTransform
         )
+        if (fullScreenViewerState.isOpen && inspectedEvent.imageRef.isNotBlank()) {
+            com.example.ui.components.FullScreenImageViewerDialog(
+                imageRef = inspectedEvent.imageRef,
+                contentDescription = "${inspectedEvent.cameraZone} snapshot",
+                viewerState = fullScreenViewerState,
+                onTransformChanged = viewModel::updateFullScreenViewerTransform,
+                onDismiss = viewModel::closeFullScreenViewer
+            )
+        }
     }
 
     if (saveThumbnailState.isVisible) {

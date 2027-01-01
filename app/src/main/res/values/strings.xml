@@ -32,12 +32,14 @@
     <string name="badge_collecting">Bundling window</string>
     <string name="badge_simulated">Simulated</string>
     <string name="action_clear_simulated">Clear simulated</string>
+    <string name="viewer_close_cd">Close full-screen image</string>
+    <string name="inspector_open_fullscreen_hint">Tap or pinch to view full screen</string>
 
     <!-- Simulate Screen -->
     <string name="simulate_title">Burst Lab</string>
     <string name="simulate_subtitle">Pick your own photos and tag device titles to preview how your Device Order selects the cover thumbnail.</string>
     <string name="simulate_custom_title">Custom Notification Burst</string>
-    <string name="simulate_custom_desc">Pick 2–4 photos via the private Android Photo Picker and assign notification titles (cameras, door sensors, alarms, etc.) to preview how your priority list selects the cover.</string>
+    <string name="simulate_custom_desc">Pick 1 or more photos via the private Android Photo Picker and assign notification titles (cameras, door sensors, alarms, etc.) to preview how your priority list selects the cover.</string>
     <string name="simulate_pick_photos">Pick Photos</string>
     <string name="simulate_run_scenario">Fold Burst</string>
 
@@ -57,7 +59,7 @@
     <string name="installed_apps_no_match">No apps match your search.</string>
 
     <!-- Settings Screen -->
-    <string name="settings_title">Hub Settings</string>
+    <string name="settings_title">Settings</string>
     <string name="settings_subtitle">Notifications, bundle history, backup, and compliance details.</string>
     <string name="settings_notif_title">System Notifications</string>
     <string name="settings_grant_permission">Allow Notifications</string>

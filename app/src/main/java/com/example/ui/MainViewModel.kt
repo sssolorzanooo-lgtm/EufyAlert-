@@ -133,6 +133,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedRuleIdForSim = MutableStateFlow("rule_eufy")
     private val _inspectedBundleId = MutableStateFlow<String?>(null)
     private val _inspectedEvent = MutableStateFlow<CameraEventEntity?>(null)
+    private val _fullScreenViewerState = MutableStateFlow(com.example.ui.components.FullScreenViewerState())
+    val fullScreenViewerState: StateFlow<com.example.ui.components.FullScreenViewerState> =
+        _fullScreenViewerState
+    private var nextViewerSessionToken = 1L
     private val _isPreferencesLoaded = MutableStateFlow(false)
     private val _isSetupPausedForRules = MutableStateFlow(false)
     private val _preferredRulesSectionIndex = MutableStateFlow(0)
@@ -588,8 +592,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun inspectEvent(bundleId: String, event: CameraEventEntity) {
+        _fullScreenViewerState.value = com.example.ui.components.FullScreenViewerState()
         _inspectedBundleId.value = bundleId
         _inspectedEvent.value = event
+    }
+
+    fun openFullScreenViewer(
+        originBoundsInRoot: androidx.compose.ui.geometry.Rect? = null,
+        openedByPinch: Boolean = false,
+        initialScale: Float = com.example.ui.components.FullScreenImageMath.MIN_SCALE,
+        initialNormalizedOffsetX: Float = 0f,
+        initialNormalizedOffsetY: Float = 0f
+    ) {
+        val currentEvent = _inspectedEvent.value ?: return
+        if (currentEvent.imageRef.isBlank()) return
+        _fullScreenViewerState.value = com.example.ui.components.FullScreenViewerState(
+            isOpen = true,
+            scale = com.example.ui.components.FullScreenImageMath.clampScale(initialScale),
+            normalizedOffsetX = initialNormalizedOffsetX.coerceIn(-0.5f, 0.5f),
+            normalizedOffsetY = initialNormalizedOffsetY.coerceIn(-0.5f, 0.5f),
+            openedByPinch = openedByPinch,
+            originBoundsInRoot = originBoundsInRoot,
+            sessionToken = nextViewerSessionToken++
+        )
+    }
+
+    fun updateFullScreenViewerTransform(
+        scale: Float,
+        normalizedOffsetX: Float,
+        normalizedOffsetY: Float
+    ) {
+        val current = _fullScreenViewerState.value
+        if (!current.isOpen) return
+        val safeScale = com.example.ui.components.FullScreenImageMath.clampScale(scale)
+        _fullScreenViewerState.value = current.copy(
+            scale = safeScale,
+            normalizedOffsetX = if (safeScale <= com.example.ui.components.FullScreenImageMath.MIN_SCALE) {
+                0f
+            } else {
+                normalizedOffsetX.coerceIn(-0.5f, 0.5f)
+            },
+            normalizedOffsetY = if (safeScale <= com.example.ui.components.FullScreenImageMath.MIN_SCALE) {
+                0f
+            } else {
+                normalizedOffsetY.coerceIn(-0.5f, 0.5f)
+            }
+        )
+    }
+
+    fun closeFullScreenViewer() {
+        _fullScreenViewerState.value = com.example.ui.components.FullScreenViewerState()
     }
 
     fun openCapturedEvent(
@@ -636,6 +688,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeInspector() {
+        _fullScreenViewerState.value = com.example.ui.components.FullScreenViewerState()
         _inspectedBundleId.value = null
         _inspectedEvent.value = null
     }
@@ -643,6 +696,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pinEventAsCover(bundleId: String, eventId: String) {
         viewModelScope.launch {
             repository.setManualCover(bundleId, eventId)
+            _fullScreenViewerState.value = com.example.ui.components.FullScreenViewerState()
             _inspectedBundleId.value = null
             _inspectedEvent.value = null
             _toasts.tryEmit(UiToast.Info("Pinned selected notification as cover."))
@@ -818,8 +872,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Custom Burst ---
 
     fun runCustomPhotoBurst(items: List<Pair<Uri, String>>) {
-        if (items.size < 2) {
-            _toasts.tryEmit(UiToast.Info("Pick at least 2 photos so EufyAlert can pick by device title."))
+        if (items.isEmpty()) {
+            _toasts.tryEmit(UiToast.Info("Pick at least 1 photo to simulate an alert."))
             return
         }
         viewModelScope.launch {
@@ -850,14 +904,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val frames = copyResult.first
             val failedCount = copyResult.second
 
-            if (frames.size < 2) {
-                withContext(Dispatchers.IO) {
-                    frames.forEach { ImageUtils.deletePrivateThumbnail(it.third) }
-                }
+            if (frames.isEmpty()) {
                 val message = if (failedCount > 0) {
                     "Could not copy $failedCount photo${if (failedCount == 1) "" else "s"} — no bundle created."
                 } else {
-                    "Pick at least 2 readable photos to fold a burst."
+                    "Pick at least 1 readable photo to fold a burst."
                 }
                 _toasts.tryEmit(UiToast.Info(message))
                 return@launch
@@ -874,10 +925,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val winner = bundle.bestEvent?.cameraZone ?: "latest"
             val wasStacked = bundle.events.size > frames.size
+            val notifWord = if (frames.size == 1) "notification" else "notifications"
             val baseMessage = if (wasStacked) {
                 "Added ${frames.size} to active bundle (${bundle.events.size} total) · Cover set to $winner."
             } else {
-                "Folded ${frames.size} notifications · Cover set to $winner."
+                "Folded ${frames.size} $notifWord · Cover set to $winner."
             }
             val finalMessage = if (failedCount > 0) {
                 "$baseMessage ($failedCount photo${if (failedCount == 1) "" else "s"} failed to copy.)"

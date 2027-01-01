@@ -228,7 +228,33 @@ class SimulatedPhotosAndThumbnailPickerTest {
     }
 
     @Test
-    fun `runCustomPhotoBurst shows message and creates no bundle when copy fails`() = runBlocking {
+    fun `runCustomPhotoBurst shows message and creates no bundle when all copies fail`() = runBlocking {
+        val badUri = Uri.parse("content://$TEST_AUTHORITY/unreadable_photo")
+
+        val vm = MainViewModel(app)
+        val toast = mutableListOf<String>()
+        val job = launch {
+            vm.toasts.collect { if (it is UiToast.Info) toast.add(it.message) }
+        }
+
+        vm.runCustomPhotoBurst(listOf(badUri to "Patio"))
+        waitUntil(timeoutMs = 5_000L) { toast.isNotEmpty() }
+        job.cancel()
+
+        val bundles = AlertFoldDatabase.getInstance(context).alertBundleDao().getActiveBundlesSnapshot()
+        assertTrue("No bundle should be created when all photos fail to copy", bundles.isEmpty())
+        assertTrue(
+            "Expected failure message, got $toast",
+            toast.any { it.contains("Could not copy", ignoreCase = true) }
+        )
+        assertTrue(
+            "No stray files should remain",
+            thumbsDir.listFiles().orEmpty().isEmpty()
+        )
+    }
+
+    @Test
+    fun `runCustomPhotoBurst succeeds with 1 photo and partial failure`() = runBlocking {
         val validBytes = createEncodedBytes(Bitmap.CompressFormat.JPEG, 100, 100)
         val validUri = registerFakePhoto("/only_valid", "ok.jpg", validBytes, "image/jpeg")
         val badUri = Uri.parse("content://$TEST_AUTHORITY/unreadable_photo")
@@ -243,16 +269,40 @@ class SimulatedPhotosAndThumbnailPickerTest {
         waitUntil(timeoutMs = 5_000L) { toast.isNotEmpty() }
         job.cancel()
 
-        val bundles = AlertFoldDatabase.getInstance(context).alertBundleDao().getActiveBundlesSnapshot()
-        assertTrue("No bundle should be created when fewer than 2 photos copy", bundles.isEmpty())
+        val db = AlertFoldDatabase.getInstance(context)
+        val bundles = db.alertBundleDao().getActiveBundlesSnapshot()
+        assertEquals(1, bundles.size)
+        val events = db.alertBundleDao().getBundleWithEvents(bundles.first().bundle.id)!!.events
+        assertEquals(1, events.size)
         assertTrue(
-            "Expected failure message, got $toast",
-            toast.any { it.contains("Could not copy", ignoreCase = true) }
+            "Expected singular folded message with partial copy warning, got $toast",
+            toast.any { it.contains("Folded 1 notification", ignoreCase = true) && it.contains("1 photo failed to copy", ignoreCase = true) }
         )
-        assertTrue(
-            "Lone copied photo must be cleaned up",
-            thumbsDir.listFiles().orEmpty().isEmpty()
-        )
+    }
+
+    @Test
+    fun `runCustomPhotoBurst succeeds with 6 photos without enforcing a 4 photo cap`() = runBlocking {
+        val uris = (1..6).map { idx ->
+            val bytes = createEncodedBytes(Bitmap.CompressFormat.JPEG, 80 + idx, 80)
+            registerFakePhoto("/six_$idx", "p$idx.jpg", bytes, "image/jpeg") to "Camera $idx"
+        }
+
+        val vm = MainViewModel(app)
+        val toast = mutableListOf<String>()
+        val job = launch {
+            vm.toasts.collect { if (it is UiToast.Info) toast.add(it.message) }
+        }
+
+        vm.runCustomPhotoBurst(uris)
+        waitUntil(timeoutMs = 5_000L) { toast.isNotEmpty() }
+        job.cancel()
+
+        val db = AlertFoldDatabase.getInstance(context)
+        val bundles = db.alertBundleDao().getActiveBundlesSnapshot()
+        assertEquals(1, bundles.size)
+        val events = db.alertBundleDao().getBundleWithEvents(bundles.first().bundle.id)!!.events
+        assertEquals(6, events.size)
+        assertTrue(toast.any { it.contains("Folded 6 notifications", ignoreCase = true) })
     }
 
     @Test

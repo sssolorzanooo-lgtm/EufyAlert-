@@ -78,10 +78,8 @@ fun SimulateScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
-        if (uris.size >= 2) {
+        if (uris.isNotEmpty()) {
             pendingUris = uris
-        } else if (uris.isNotEmpty()) {
-            onCustomBurstSubmitted(uris.map { it to (cameraPriorities.firstOrNull()?.title ?: "Extra Camera") })
         }
     }
 
@@ -299,8 +297,9 @@ private fun AssignCameraTitlesSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
+            val snapshotLabel = if (uris.size == 1) "1 snapshot selected" else "${uris.size} snapshots selected"
             Text(
-                text = "${uris.size} snapshots selected · Tag each with the device title that appears on its notification.",
+                text = "$snapshotLabel · Tag each with the device title that appears on its notification.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
