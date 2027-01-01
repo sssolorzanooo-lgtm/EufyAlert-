@@ -722,6 +722,8 @@ class PreferFacesCoverTest {
         }
         composeRule.onNodeWithTag("bundle_simulated_badge_${simBundle.bundle.id}", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("bundle_simulated_badge_${realBundle.bundle.id}", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Folded Alerts").assertDoesNotExist()
+        composeRule.onNodeWithText("Clutter Saved").assertDoesNotExist()
         composeRule.onNodeWithTag("header_clear_simulated_button").assertIsDisplayed().performClick()
         assertTrue(clearSimClicked)
     }

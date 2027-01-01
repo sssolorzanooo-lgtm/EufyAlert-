@@ -416,42 +416,6 @@ fun FrameInspectorSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Surface(
-                color = ElevatedContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Notification Title",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = com.example.data.CameraPriorityMatcher.stripAnkerEufy(event.cameraZone)
-                                .ifBlank { event.cameraZone },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    if (event.priorityRank == 1) {
-                        PriorityPill(
-                            label = "Top Priority",
-                            accent = ClearEmerald
-                        )
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedButton(

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -228,7 +229,8 @@ class FullScreenImageViewerTest {
             }
         }
 
-        // Existing buttons work without triggering viewer
+        // Existing buttons work without triggering viewer and Notification Title section is removed
+        composeRule.onNodeWithText("Notification Title").assertDoesNotExist()
         composeRule.onNodeWithTag("open_event_from_inspector_button").performClick()
         composeRule.onNodeWithTag("set_cover_button").performClick()
         composeRule.onNodeWithTag("inspector_close_button").performClick()
@@ -301,8 +303,7 @@ class FullScreenImageViewerTest {
     }
 
     @Test
-    fun `full screen viewer renders image and 48dp close button that dismisses viewer`() {
-        var dismissed = false
+    fun `full screen viewer renders only image without close X button`() {
         composeRule.setContent {
             EufyAlertTheme {
                 FullScreenImageViewerDialog(
@@ -310,18 +311,13 @@ class FullScreenImageViewerTest {
                     contentDescription = "Doorbell snapshot",
                     viewerState = FullScreenViewerState(isOpen = true, scale = 1f, sessionToken = 1L),
                     onTransformChanged = { _, _, _ -> },
-                    onDismiss = { dismissed = true }
+                    onDismiss = {}
                 )
             }
         }
 
         composeRule.onNodeWithTag("fullscreen_image_viewer").assertIsDisplayed()
         composeRule.onNodeWithTag("fullscreen_viewer_image").assertIsDisplayed()
-        composeRule.onNodeWithTag("fullscreen_viewer_close_button")
-            .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        assertTrue(dismissed)
+        composeRule.onNodeWithTag("fullscreen_viewer_close_button").assertDoesNotExist()
     }
 }

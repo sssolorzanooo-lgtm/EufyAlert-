@@ -467,34 +467,6 @@ private fun BundlesHeader(
             }
         }
 
-        if (bundleCount > 0) {
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                MetricPill(
-                    label = "Bundles",
-                    value = bundleCount.toString(),
-                    accent = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricPill(
-                    label = "Folded Alerts",
-                    value = totalAlertsFolded.toString(),
-                    accent = SignalAmber,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricPill(
-                    label = "Clutter Saved",
-                    value = notificationsSaved.toString(),
-                    accent = ClearEmerald,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
         AnimatedVisibility(visible = activeSimulation != null) {
             activeSimulation?.let { sim ->
                 Surface(
@@ -543,43 +515,6 @@ private fun BundlesHeader(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MetricPill(
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = SlateSurface,
-        shape = RoundedCornerShape(8.dp),
-        modifier = modifier.border(1.dp, SteelBorder, RoundedCornerShape(8.dp))
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = accent,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    lineHeight = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

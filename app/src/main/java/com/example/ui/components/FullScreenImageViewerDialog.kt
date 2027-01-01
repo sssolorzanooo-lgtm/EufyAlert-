@@ -463,25 +463,6 @@ fun FullScreenImageViewerDialog(
                         )
                     }
                 }
-
-                // Close (X) button anchored in top-end safe area with 48.dp touch target.
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(12.dp)
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.52f), CircleShape)
-                        .testTag("fullscreen_viewer_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.viewer_close_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
             }
         }
     }
