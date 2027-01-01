@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -104,10 +103,11 @@ fun RulesScreen(
     onSaveRule: (AppRuleEntity) -> Unit,
     onDeleteRule: (ruleId: String, appName: String) -> Unit,
     onAddCameraTitle: (String) -> Unit,
+    onRenameCameraTitle: (CameraPriorityEntity, String) -> Unit,
     onToggleCameraTitle: (CameraPriorityEntity) -> Unit,
     onMoveCameraTitle: (id: String, moveUp: Boolean) -> Unit,
     onDeleteCameraTitle: (CameraPriorityEntity) -> Unit,
-    onResetCameraTitles: () -> Unit,
+    onDeleteAllCameraTitles: () -> Unit,
     preferredSectionIndex: Int = 0,
     showReturnToSetupBanner: Boolean = false,
     onReturnToSetup: () -> Unit = {},
@@ -122,6 +122,8 @@ fun RulesScreen(
     var editingRule by remember { mutableStateOf<AppRuleEntity?>(null) }
     var isCreatingNewRule by remember { mutableStateOf(false) }
     var showAddDeviceDialog by remember { mutableStateOf(false) }
+    var editingDevice by remember { mutableStateOf<CameraPriorityEntity?>(null) }
+    var showDeleteAllDevicesDialog by remember { mutableStateOf(false) }
 
     val sortedPriorities = remember(cameraPriorities) {
         cameraPriorities.sortedBy { it.sortOrder }
@@ -292,20 +294,52 @@ fun RulesScreen(
                 }
             }
 
-            itemsIndexed(
-                items = sortedPriorities,
-                key = { _, item -> item.id }
-            ) { index, item ->
-                CameraPriorityRow(
-                    rank = index + 1,
-                    item = item,
-                    canMoveUp = index > 0,
-                    canMoveDown = index < sortedPriorities.lastIndex,
-                    onMoveUp = { onMoveCameraTitle(item.id, true) },
-                    onMoveDown = { onMoveCameraTitle(item.id, false) },
-                    onToggle = { onToggleCameraTitle(item) },
-                    onDelete = { onDeleteCameraTitle(item) }
-                )
+            if (sortedPriorities.isEmpty()) {
+                item(key = "empty_device_order") {
+                    Surface(
+                        color = SlateSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, SteelBorder, RoundedCornerShape(12.dp))
+                            .testTag("empty_device_order_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "No devices yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Add a device title to control which camera thumbnail wins the cover.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = sortedPriorities,
+                    key = { _, item -> item.id }
+                ) { index, item ->
+                    CameraPriorityRow(
+                        rank = index + 1,
+                        item = item,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < sortedPriorities.lastIndex,
+                        onEdit = { editingDevice = item },
+                        onMoveUp = { onMoveCameraTitle(item.id, true) },
+                        onMoveDown = { onMoveCameraTitle(item.id, false) },
+                        onToggle = { onToggleCameraTitle(item) },
+                        onDelete = { onDeleteCameraTitle(item) }
+                    )
+                }
             }
 
             item(key = "add_device_inline") {
@@ -335,26 +369,29 @@ fun RulesScreen(
                 }
             }
 
-            item(key = "reset_priorities") {
-                OutlinedButton(
-                    onClick = onResetCameraTitles,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("reset_camera_order_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Restore,
-                        contentDescription = null,
-                        tint = SignalAmber,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Restore Default 7-Device Order",
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+            if (sortedPriorities.isNotEmpty()) {
+                item(key = "delete_all_devices") {
+                    OutlinedButton(
+                        onClick = { showDeleteAllDevicesDialog = true },
+                        border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("delete_all_devices_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = AlertCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Delete All Devices",
+                            color = AlertCoral
+                        )
+                    }
                 }
             }
         } else {
@@ -385,6 +422,29 @@ fun RulesScreen(
         )
     }
 
+    editingDevice?.let { device ->
+        EditCameraTitleDialog(
+            item = device,
+            existingTitles = sortedPriorities.filter { it.id != device.id }.map { it.title },
+            onDismiss = { editingDevice = null },
+            onSave = { newTitle ->
+                onRenameCameraTitle(device, newTitle)
+                editingDevice = null
+            }
+        )
+    }
+
+    if (showDeleteAllDevicesDialog) {
+        ConfirmDeleteAllDevicesDialog(
+            count = sortedPriorities.size,
+            onDismiss = { showDeleteAllDevicesDialog = false },
+            onConfirm = {
+                showDeleteAllDevicesDialog = false
+                onDeleteAllCameraTitles()
+            }
+        )
+    }
+
     editingRule?.let { draft ->
         RuleEditorSheet(
             initialRule = draft,
@@ -410,6 +470,7 @@ private fun CameraPriorityRow(
     item: CameraPriorityEntity,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    onEdit: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onToggle: () -> Unit,
@@ -465,6 +526,17 @@ private fun CameraPriorityRow(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("camera_edit_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit ${item.title}",
+                        tint = SignalAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Switch(
                     checked = item.enabled,
                     onCheckedChange = { onToggle() },
@@ -589,6 +661,124 @@ private fun AddCameraTitleDialog(
                 modifier = Modifier.testTag("confirm_add_camera_button")
             ) {
                 Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.rules_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditCameraTitleDialog(
+    item: CameraPriorityEntity,
+    existingTitles: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var title by remember(item.id) { mutableStateOf(item.title) }
+    val cleaned = title.trim()
+    val isDuplicate = cleaned.isNotEmpty() && existingTitles.any { it.equals(cleaned, ignoreCase = true) }
+    val canSave = cleaned.isNotEmpty() && !isDuplicate
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SlateSurface,
+        title = {
+            Text(
+                text = "Edit Device Title",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Update the device name used to match incoming notification titles.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Device title") },
+                    singleLine = true,
+                    isError = isDuplicate,
+                    supportingText = if (isDuplicate) {
+                        { Text("A device with this name already exists.", color = AlertCoral) }
+                    } else {
+                        null
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SignalAmber,
+                        focusedLabelColor = SignalAmber,
+                        unfocusedBorderColor = SteelBorder,
+                        errorBorderColor = AlertCoral,
+                        errorLabelColor = AlertCoral
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_device_title_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (canSave) onSave(cleaned) },
+                enabled = canSave,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SignalAmber,
+                    contentColor = ObsidianCanvas
+                ),
+                modifier = Modifier.testTag("edit_device_title_save_button")
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.rules_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun ConfirmDeleteAllDevicesDialog(
+    count: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SlateSurface,
+        title = {
+            Text(
+                text = "Delete All Devices?",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = "This removes all $count device${if (count == 1) "" else "s"} from your priority order. The list will stay empty until you add devices again or restore a backup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AlertCoral,
+                    contentColor = ObsidianCanvas
+                ),
+                modifier = Modifier.testTag("confirm_delete_all_devices_button")
+            ) {
+                Text("Delete All")
             }
         },
         dismissButton = {

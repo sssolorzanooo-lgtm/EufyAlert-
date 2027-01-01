@@ -353,6 +353,7 @@ object DeviceBackupManager {
                         put("bundleTriggerWords", triggersArray)
                         put("ringerIconKey", RingerIconOption.fromKey(p.ringerIconKey).key)
                         put("preferFacesForCover", p.preferFacesForCover)
+                        put("devicesClearedByUser", p.devicesClearedByUser)
                     }
                 )
             }
@@ -458,7 +459,8 @@ object DeviceBackupManager {
                 ringerIconKey = RingerIconOption.fromKey(
                     p.optString("ringerIconKey", RingerIconOption.DEFAULT.key)
                 ).key,
-                preferFacesForCover = p.optBoolean("preferFacesForCover", true)
+                preferFacesForCover = p.optBoolean("preferFacesForCover", true),
+                devicesClearedByUser = p.optBoolean("devicesClearedByUser", false)
             )
         }
 

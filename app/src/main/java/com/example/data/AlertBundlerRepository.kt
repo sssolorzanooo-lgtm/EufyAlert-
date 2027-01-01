@@ -98,8 +98,8 @@ class AlertBundlerRepository(
      * Seeds only configuration defaults (device title order and starter app rules).
      * Never inserts fictitious events so first launch opens completely clean.
      */
-    suspend fun ensureSeeded() {
-        if (priorityDao.countPriorities() == 0) {
+    suspend fun ensureSeeded(skipDefaultDevices: Boolean = false) {
+        if (!skipDefaultDevices && priorityDao.countPriorities() == 0) {
             priorityDao.upsertPriorities(CameraPriorityMatcher.defaultEntities())
         }
         if (ruleDao.countRules() == 0) {
@@ -188,16 +188,30 @@ class AlertBundlerRepository(
         rerankAllActiveBundles()
     }
 
-    suspend fun deleteCameraTitle(id: String) {
+    suspend fun renameCameraTitle(id: String, newTitle: String): Boolean {
+        val cleaned = newTitle.trim()
+        if (cleaned.isEmpty()) return false
+        val current = priorityDao.getPrioritiesSnapshot()
+        val existing = current.find { it.id == id } ?: return false
+        if (current.any { it.id != id && it.title.equals(cleaned, ignoreCase = true) }) {
+            return false
+        }
+        if (existing.title == cleaned) return true
+        priorityDao.upsertPriority(existing.copy(title = cleaned))
+        rerankAllActiveBundles()
+        return true
+    }
+
+    suspend fun deleteCameraTitle(id: String): Boolean {
         priorityDao.deletePriority(id)
         val remaining = priorityDao.getPrioritiesSnapshot().sortedBy { it.sortOrder }
         priorityDao.upsertPriorities(remaining.mapIndexed { idx, entry -> entry.copy(sortOrder = idx) })
         rerankAllActiveBundles()
+        return remaining.isEmpty()
     }
 
-    suspend fun resetDefaultCameraTitles() {
+    suspend fun clearAllCameraTitles() {
         priorityDao.clearAll()
-        priorityDao.upsertPriorities(CameraPriorityMatcher.defaultEntities())
         rerankAllActiveBundles()
     }
 

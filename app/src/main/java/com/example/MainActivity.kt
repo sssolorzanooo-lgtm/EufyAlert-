@@ -340,10 +340,11 @@ fun EufyAlertApp(viewModel: MainViewModel) {
                             onSaveRule = viewModel::saveRule,
                             onDeleteRule = viewModel::deleteRule,
                             onAddCameraTitle = viewModel::addCameraTitle,
+                            onRenameCameraTitle = viewModel::renameCameraTitle,
                             onToggleCameraTitle = viewModel::toggleCameraTitleEnabled,
                             onMoveCameraTitle = viewModel::moveCameraTitle,
                             onDeleteCameraTitle = viewModel::deleteCameraTitle,
-                            onResetCameraTitles = viewModel::resetDefaultCameraTitles,
+                            onDeleteAllCameraTitles = viewModel::deleteAllCameraTitles,
                             modifier = contentModifier
                         )
                         AppTab.SETTINGS -> SettingsScreen(

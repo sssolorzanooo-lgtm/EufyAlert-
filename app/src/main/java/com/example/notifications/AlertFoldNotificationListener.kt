@@ -438,7 +438,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
             commitDisplaced = { payload -> flushDisplacedPayload(payload) }
         )
         serviceScope.launch {
-            repository.ensureSeeded()
+            val cleared = prefsRepository.preferences.first().devicesClearedByUser
+            repository.ensureSeeded(skipDefaultDevices = cleared)
             rescheduleOpenBundles()
         }
     }
@@ -448,7 +449,8 @@ class AlertFoldNotificationListener : NotificationListenerService() {
         instanceRef = WeakReference(this)
         isConnected = true
         serviceScope.launch {
-            repository.ensureSeeded()
+            val cleared = prefsRepository.preferences.first().devicesClearedByUser
+            repository.ensureSeeded(skipDefaultDevices = cleared)
             rescheduleOpenBundles()
             processMissedActiveNotifications()
         }

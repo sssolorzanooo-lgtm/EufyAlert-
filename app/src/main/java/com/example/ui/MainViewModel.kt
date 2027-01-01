@@ -261,7 +261,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            repository.ensureSeeded()
+            val initialCleared = prefsRepository.preferences.first().devicesClearedByUser
+            repository.ensureSeeded(skipDefaultDevices = initialCleared)
             prefsRepository.ensureAutoDeleteDefaultMigrated(
                 hasExistingBundles = repository.hasAnyBundles()
             )
@@ -766,9 +767,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val added = repository.addCameraTitle(title)
             if (added) {
+                prefsRepository.setDevicesClearedByUser(false)
                 _toasts.tryEmit(UiToast.Info("Added \"${title.trim()}\" to device order."))
             } else {
                 _toasts.tryEmit(UiToast.Info("Enter a unique device title."))
+            }
+        }
+    }
+
+    fun renameCameraTitle(item: CameraPriorityEntity, newTitle: String) {
+        viewModelScope.launch {
+            val cleaned = newTitle.trim()
+            if (cleaned.isEmpty()) {
+                _toasts.tryEmit(UiToast.Info("Enter a device title."))
+                return@launch
+            }
+            val updated = repository.renameCameraTitle(item.id, cleaned)
+            if (updated) {
+                if (item.title != cleaned) {
+                    _toasts.tryEmit(UiToast.Info("Renamed to \"$cleaned\"."))
+                }
+            } else {
+                _toasts.tryEmit(UiToast.Info("A device with that name already exists."))
             }
         }
     }
@@ -787,15 +807,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCameraTitle(item: CameraPriorityEntity) {
         viewModelScope.launch {
-            repository.deleteCameraTitle(item.id)
+            val isEmptyNow = repository.deleteCameraTitle(item.id)
+            if (isEmptyNow) {
+                prefsRepository.setDevicesClearedByUser(true)
+            }
             _toasts.tryEmit(UiToast.Info("Removed \"${item.title}\" and re-ranked active bundles."))
         }
     }
 
-    fun resetDefaultCameraTitles() {
+    fun deleteAllCameraTitles() {
         viewModelScope.launch {
-            repository.resetDefaultCameraTitles()
-            _toasts.tryEmit(UiToast.Info("Restored default 7-device priority order."))
+            prefsRepository.setDevicesClearedByUser(true)
+            repository.clearAllCameraTitles()
+            _toasts.tryEmit(UiToast.Info("Deleted all devices."))
         }
     }
 
@@ -844,6 +868,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.restoreFullBackup(payload)
                 val wasInitialSetupIncomplete = !prefsRepository.preferences.first().hasCompletedInitialSetup
                 payload.preferences?.let { prefsRepository.restorePreferences(it) }
+                prefsRepository.setDevicesClearedByUser(payload.devices.isEmpty())
                 if (wasInitialSetupIncomplete) {
                     prefsRepository.setHasCompletedInitialSetup(true)
                     _isSetupPausedForRules.value = false
