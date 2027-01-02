@@ -22,17 +22,9 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -58,7 +51,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -70,8 +62,8 @@ import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
-import com.example.R
 import com.example.data.ImageUtils
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -83,6 +75,41 @@ fun FullScreenImageViewerDialog(
     onTransformChanged: (scale: Float, normalizedOffsetX: Float, normalizedOffsetY: Float) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val singleItem = remember(imageRef, contentDescription) {
+        if (imageRef.isBlank()) emptyList()
+        else listOf(
+            FullScreenGalleryItem(
+                eventId = "__single__",
+                imageRef = imageRef,
+                contentDescription = contentDescription
+            )
+        )
+    }
+    FullScreenImageViewerDialog(
+        items = singleItem,
+        currentEventId = "__single__",
+        viewerState = viewerState,
+        onPageSelected = {},
+        onTransformChanged = onTransformChanged,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun FullScreenImageViewerDialog(
+    items: List<FullScreenGalleryItem>,
+    currentEventId: String,
+    viewerState: FullScreenViewerState,
+    onPageSelected: (eventId: String) -> Unit,
+    onTransformChanged: (scale: Float, normalizedOffsetX: Float, normalizedOffsetY: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    if (items.isEmpty()) {
+        LaunchedEffect(Unit) { latestOnDismiss() }
+        return
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -95,27 +122,35 @@ fun FullScreenImageViewerDialog(
         ImmersiveDialogSystemBars()
         BackHandler(onBack = onDismiss)
 
-        val context = LocalContext.current
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
 
-        var scale by remember(viewerState.sessionToken) {
-            mutableFloatStateOf(FullScreenImageMath.clampScale(viewerState.scale))
+        val initialEventId = remember(viewerState.sessionToken) { currentEventId }
+        val initialIndex = remember(viewerState.sessionToken) {
+            items.indexOfFirst { it.eventId == currentEventId }.coerceAtLeast(0)
         }
-        var offset by remember(viewerState.sessionToken) { mutableStateOf(Offset.Zero) }
-        var imageSize by remember(imageRef) { mutableStateOf(Size.Zero) }
-        var isLocallyInteracting by remember { mutableStateOf(false) }
+        val pagerState = rememberPagerState(
+            initialPage = initialIndex,
+            pageCount = { items.size }
+        )
+
+        var isCurrentPageZoomed by remember(viewerState.sessionToken) {
+            mutableStateOf(
+                FullScreenImageMath.clampScale(viewerState.scale) >
+                    FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+            )
+        }
+        var isCurrentPagePinching by remember { mutableStateOf(false) }
         var isDismissing by remember { mutableStateOf(false) }
 
         val dismissOffsetY = remember { Animatable(0f) }
         val entryProgress = remember(viewerState.sessionToken) { Animatable(0f) }
-        val animScale = remember { Animatable(1f) }
-        val animOffsetX = remember { Animatable(0f) }
-        val animOffsetY = remember { Animatable(0f) }
 
+        val latestItems by rememberUpdatedState(items)
+        val latestCurrentEventId by rememberUpdatedState(currentEventId)
+        val latestOnPageSelected by rememberUpdatedState(onPageSelected)
         val latestViewerState by rememberUpdatedState(viewerState)
         val latestOnTransformChanged by rememberUpdatedState(onTransformChanged)
-        val latestOnDismiss by rememberUpdatedState(onDismiss)
 
         LaunchedEffect(viewerState.sessionToken) {
             entryProgress.snapTo(0f)
@@ -128,6 +163,32 @@ fun FullScreenImageViewerDialog(
             )
         }
 
+        // Sync settled page changes back to the ViewModel so closing returns to the viewed event.
+        LaunchedEffect(pagerState, viewerState.sessionToken) {
+            snapshotFlow { pagerState.settledPage }
+                .distinctUntilChanged()
+                .collect { page ->
+                    val currentItems = latestItems
+                    if (page in currentItems.indices) {
+                        val selectedId = currentItems[page].eventId
+                        if (selectedId != latestCurrentEventId) {
+                            isCurrentPageZoomed = false
+                            latestOnPageSelected(selectedId)
+                        }
+                    }
+                }
+        }
+
+        // Safely align pager if the underlying bundle list shrinks/changes while the viewer is open.
+        LaunchedEffect(items, currentEventId) {
+            val targetIdx = items.indexOfFirst { it.eventId == currentEventId }
+            if (targetIdx >= 0 && targetIdx != pagerState.currentPage && !pagerState.isScrollInProgress) {
+                pagerState.scrollToPage(targetIdx)
+            } else if (pagerState.currentPage > items.lastIndex) {
+                pagerState.scrollToPage(items.lastIndex)
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -138,36 +199,6 @@ fun FullScreenImageViewerDialog(
             val containerSize = remember(containerWidthPx, containerHeightPx) {
                 Size(containerWidthPx, containerHeightPx)
             }
-            val fittedSize = remember(containerSize, imageSize) {
-                FullScreenImageMath.computeFittedSize(containerSize, imageSize)
-            }
-            val latestContainerSize by rememberUpdatedState(containerSize)
-            val latestFittedSize by rememberUpdatedState(fittedSize)
-
-            // Sync from ViewModel state when opening, rotating, or receiving live pinch-to-open updates.
-            LaunchedEffect(
-                viewerState.sessionToken,
-                viewerState.scale,
-                viewerState.normalizedOffsetX,
-                viewerState.normalizedOffsetY,
-                containerSize,
-                fittedSize
-            ) {
-                if (!isLocallyInteracting && !isDismissing && !animScale.isRunning) {
-                    val syncedScale = FullScreenImageMath.clampScale(viewerState.scale)
-                    val syncedOffset = FullScreenImageMath.fromNormalizedOffset(
-                        normalizedOffset = Offset(
-                            viewerState.normalizedOffsetX,
-                            viewerState.normalizedOffsetY
-                        ),
-                        containerSize = containerSize,
-                        fittedSize = fittedSize,
-                        scale = syncedScale
-                    )
-                    scale = syncedScale
-                    offset = syncedOffset
-                }
-            }
 
             // Compute subtle backdrop fade when entering or dragging down to dismiss.
             val dragProgress = if (containerHeightPx > 0f) {
@@ -176,293 +207,504 @@ fun FullScreenImageViewerDialog(
                 0f
             }
             val backdropAlpha = entryProgress.value * (1f - dragProgress * 0.72f)
-
-            // Compute tap-to-open expansion delta from thumbnail bounds in root coordinates.
-            val originRect = viewerState.originBoundsInRoot
-            val entryFraction = if (viewerState.openedByPinch) 1f else entryProgress.value
-            val entryStartScale = if (!viewerState.openedByPinch && originRect != null &&
-                fittedSize.width > 0f && fittedSize.height > 0f
-            ) {
-                minOf(
-                    originRect.width / fittedSize.width,
-                    originRect.height / fittedSize.height
-                ).coerceIn(0.2f, 1f)
-            } else {
-                1f
-            }
-            val entryTx = if (!viewerState.openedByPinch && originRect != null) {
-                (originRect.center.x - containerSize.width / 2f) * (1f - entryFraction)
-            } else {
-                0f
-            }
-            val entryTy = if (!viewerState.openedByPinch && originRect != null) {
-                (originRect.center.y - containerSize.height / 2f) * (1f - entryFraction)
-            } else {
-                0f
-            }
-            val combinedEntryScale = entryStartScale + (1f - entryStartScale) * entryFraction
             val swipeScale = 1f - dragProgress * 0.12f
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = backdropAlpha))
-                    .pointerInput(viewerState.sessionToken) {
-                        detectTapGestures(
-                            onDoubleTap = { tapPos ->
-                                if (isDismissing) return@detectTapGestures
-                                val curContainer = latestContainerSize
-                                val curFitted = latestFittedSize
-                                val startScale = scale
-                                val startOffset = offset
-                                val isZoomedIn = startScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
-                                val (targetScale, targetOffset) = if (isZoomedIn) {
-                                    FullScreenImageMath.MIN_SCALE to Offset.Zero
-                                } else {
-                                    FullScreenImageMath.zoomAroundPoint(
-                                        currentScale = startScale,
-                                        currentOffset = startOffset,
-                                        targetScale = FullScreenImageMath.DOUBLE_TAP_SCALE,
-                                        focalPointInContainer = tapPos,
-                                        containerSize = curContainer,
-                                        fittedSize = curFitted
-                                    )
-                                }
-                                scope.launch {
-                                    animScale.snapTo(startScale)
-                                    animOffsetX.snapTo(startOffset.x)
-                                    animOffsetY.snapTo(startOffset.y)
-                                    val jobScale = launch {
-                                        animScale.animateTo(
-                                            targetValue = targetScale,
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) {
-                                            scale = value
-                                        }
-                                    }
-                                    val jobX = launch {
-                                        animOffsetX.animateTo(
-                                            targetValue = targetOffset.x,
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) {
-                                            offset = Offset(value, offset.y)
-                                        }
-                                    }
-                                    val jobY = launch {
-                                        animOffsetY.animateTo(
-                                            targetValue = targetOffset.y,
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) {
-                                            offset = Offset(offset.x, value)
-                                        }
-                                    }
-                                    jobScale.join()
-                                    jobX.join()
-                                    jobY.join()
-                                    scale = targetScale
-                                    offset = targetOffset
-                                    val norm = FullScreenImageMath.toNormalizedOffset(
-                                        offset = targetOffset,
-                                        fittedSize = latestFittedSize,
-                                        scale = targetScale
-                                    )
-                                    latestOnTransformChanged(targetScale, norm.x, norm.y)
-                                }
-                            }
-                        )
-                    }
-                    .pointerInput(viewerState.sessionToken) {
-                        val touchSlop = viewConfiguration.touchSlop
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            if (isDismissing) return@awaitEachGesture
-                            val velocityTracker = VelocityTracker()
-                            var activeMultiTouch = false
-                            var activePan = false
-                            var activeSwipeDismiss = false
-                            var accumulatedDrag = Offset.Zero
-
-                            do {
-                                val event = awaitPointerEvent()
-                                val pressedChanges = event.changes.filter { it.pressed }
-                                if (pressedChanges.isEmpty()) break
-
-                                if (pressedChanges.size >= 2) {
-                                    // Two or more fingers: pinch zoom centered on midpoint & pan.
-                                    if (!activeMultiTouch) {
-                                        activeMultiTouch = true
-                                        activeSwipeDismiss = false
-                                        isLocallyInteracting = true
-                                        if (dismissOffsetY.value != 0f) {
-                                            scope.launch { dismissOffsetY.snapTo(0f) }
-                                        }
-                                    }
-                                    val zoomChange = event.calculateZoom()
-                                    val panChange = event.calculatePan()
-                                    val centroid = event.calculateCentroid(useCurrent = true)
-                                    if (zoomChange != 1f || panChange != Offset.Zero) {
-                                        val (newScale, newOffset) = FullScreenImageMath.zoomAroundPoint(
-                                            currentScale = scale,
-                                            currentOffset = offset,
-                                            targetScale = scale * zoomChange,
-                                            focalPointInContainer = centroid,
-                                            containerSize = latestContainerSize,
-                                            fittedSize = latestFittedSize,
-                                            panDelta = panChange
-                                        )
-                                        scale = newScale
-                                        offset = newOffset
-                                    }
-                                    event.changes.forEach { change ->
-                                        if (change.positionChanged()) change.consume()
-                                    }
-                                } else if (!activeMultiTouch) {
-                                    // Single finger drag: pan when zoomed in, or swipe down to dismiss at 1x.
-                                    val single = pressedChanges.first()
-                                    val panChange = event.calculatePan()
-                                    accumulatedDrag += panChange
-                                    val isZoomedIn = scale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
-
-                                    if (!activePan && !activeSwipeDismiss) {
-                                        if (isZoomedIn && accumulatedDrag.getDistance() > touchSlop) {
-                                            activePan = true
-                                            isLocallyInteracting = true
-                                        } else if (!isZoomedIn &&
-                                            accumulatedDrag.y > touchSlop &&
-                                            abs(accumulatedDrag.y) > abs(accumulatedDrag.x)
-                                        ) {
-                                            activeSwipeDismiss = true
-                                            isLocallyInteracting = true
-                                        }
-                                    }
-
-                                    if (activePan) {
-                                        offset = FullScreenImageMath.clampOffset(
-                                            offset = offset + panChange,
-                                            containerSize = latestContainerSize,
-                                            fittedSize = latestFittedSize,
-                                            scale = scale
-                                        )
-                                        single.consume()
-                                    } else if (activeSwipeDismiss) {
-                                        velocityTracker.addPosition(single.uptimeMillis, single.position)
-                                        val nextY = (dismissOffsetY.value + panChange.y).coerceAtLeast(0f)
-                                        scope.launch { dismissOffsetY.snapTo(nextY) }
-                                        single.consume()
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-
-                            if (activeMultiTouch || activePan) {
-                                isLocallyInteracting = false
-                                val clampedScale = FullScreenImageMath.clampScale(scale)
-                                val clampedOffset = FullScreenImageMath.clampOffset(
-                                    offset = offset,
-                                    containerSize = latestContainerSize,
-                                    fittedSize = latestFittedSize,
-                                    scale = clampedScale
-                                )
-                                scale = clampedScale
-                                offset = clampedOffset
-                                val norm = FullScreenImageMath.toNormalizedOffset(
-                                    offset = clampedOffset,
-                                    fittedSize = latestFittedSize,
-                                    scale = clampedScale
-                                )
-                                latestOnTransformChanged(clampedScale, norm.x, norm.y)
-                            } else if (activeSwipeDismiss) {
-                                isLocallyInteracting = false
-                                val velocityY = velocityTracker.calculateVelocity().y
-                                val shouldDismiss = FullScreenImageMath.shouldDismissForSwipe(
-                                    scale = scale,
-                                    dragOffsetY = dismissOffsetY.value,
-                                    velocityY = velocityY,
-                                    containerHeight = latestContainerSize.height
-                                )
-                                if (shouldDismiss) {
-                                    isDismissing = true
-                                    scope.launch {
-                                        dismissOffsetY.animateTo(
-                                            targetValue = latestContainerSize.height.coerceAtLeast(400f),
-                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
-                                        )
-                                        latestOnDismiss()
-                                    }
-                                } else {
-                                    scope.launch {
-                                        dismissOffsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                        )
-                                    }
-                                }
-                            } else if (latestViewerState.scale != scale) {
-                                isLocallyInteracting = false
-                            }
-                        }
-                    }
             ) {
-                // Full-resolution fitted image layer.
-                Box(
-                    contentAlignment = Alignment.Center,
+                HorizontalPager(
+                    state = pagerState,
+                    pageSpacing = 12.dp,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = items.size > 1 &&
+                        !isCurrentPageZoomed &&
+                        !isDismissing &&
+                        !isCurrentPagePinching,
+                    key = { idx -> items[idx].eventId },
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val effectiveScale = scale * combinedEntryScale * swipeScale
-                            scaleX = effectiveScale
-                            scaleY = effectiveScale
-                            translationX = offset.x + entryTx
-                            translationY = offset.y + entryTy + dismissOffsetY.value
-                        }
-                ) {
-                    val drawableId = ImageUtils.resolveDrawableId(imageRef)
-                    if (drawableId != null) {
-                        val painter = painterResource(id = drawableId)
-                        LaunchedEffect(painter.intrinsicSize) {
-                            if (painter.intrinsicSize.width > 0f && painter.intrinsicSize.height > 0f) {
-                                imageSize = painter.intrinsicSize
+                        .testTag("fullscreen_gallery_pager")
+                ) { pageIndex ->
+                    val item = items[pageIndex]
+                    val isCurrentPage = pagerState.currentPage == pageIndex
+                    val applyEntryTransform = item.eventId == initialEventId &&
+                        pagerState.settledPage == pageIndex &&
+                        !pagerState.isScrollInProgress
+
+                    GalleryZoomablePage(
+                        item = item,
+                        isCurrentPage = isCurrentPage,
+                        containerSize = containerSize,
+                        viewerState = latestViewerState,
+                        entryProgress = if (applyEntryTransform) entryProgress.value else 1f,
+                        applyOriginTransform = applyEntryTransform,
+                        dismissOffsetY = if (isCurrentPage) dismissOffsetY.value else 0f,
+                        swipeScale = if (isCurrentPage) swipeScale else 1f,
+                        isDismissing = isDismissing,
+                        onZoomStateChanged = { zoomed ->
+                            if (isCurrentPage) {
+                                isCurrentPageZoomed = zoomed
                             }
-                        }
-                        Image(
-                            painter = painter,
-                            contentDescription = contentDescription,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("fullscreen_viewer_image")
-                        )
-                    } else if (imageRef.isNotBlank()) {
-                        val request = remember(context, imageRef) {
-                            val parsedUri = Uri.parse(imageRef)
-                            val cachedKey = findCachedKeyForUri(context, parsedUri)
-                            ImageRequest.Builder(context)
-                                .data(parsedUri)
-                                .size(coil.size.Size.ORIGINAL)
-                                .allowHardware(false)
-                                .crossfade(false)
-                                .apply {
-                                    if (cachedKey != null) {
-                                        placeholderMemoryCacheKey(cachedKey)
+                        },
+                        onPinchStateChanged = { pinching ->
+                            if (isCurrentPage) {
+                                isCurrentPagePinching = pinching
+                            }
+                        },
+                        onTransformChanged = { newScale, normX, normY ->
+                            if (isCurrentPage) {
+                                isCurrentPageZoomed =
+                                    newScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+                                latestOnTransformChanged(newScale, normX, normY)
+                            }
+                        },
+                        onSwipeDismissUpdate = { nextY ->
+                            scope.launch { dismissOffsetY.snapTo(nextY) }
+                        },
+                        onSwipeDismissReset = {
+                            scope.launch {
+                                dismissOffsetY.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        },
+                        onSwipeDismissComplete = {
+                            if (!isDismissing) {
+                                isDismissing = true
+                                scope.launch {
+                                    dismissOffsetY.animateTo(
+                                        targetValue = containerHeightPx.coerceAtLeast(400f),
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                    )
+                                    latestOnDismiss()
+                                }
+                            }
+                        },
+                        onResetDismissDrag = {
+                            if (dismissOffsetY.value != 0f) {
+                                scope.launch { dismissOffsetY.snapTo(0f) }
+                            }
+                        },
+                        getDismissDragOffsetY = { dismissOffsetY.value }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryZoomablePage(
+    item: FullScreenGalleryItem,
+    isCurrentPage: Boolean,
+    containerSize: Size,
+    viewerState: FullScreenViewerState,
+    entryProgress: Float,
+    applyOriginTransform: Boolean,
+    dismissOffsetY: Float,
+    swipeScale: Float,
+    isDismissing: Boolean,
+    onZoomStateChanged: (Boolean) -> Unit,
+    onPinchStateChanged: (Boolean) -> Unit,
+    onTransformChanged: (scale: Float, normalizedOffsetX: Float, normalizedOffsetY: Float) -> Unit,
+    onSwipeDismissUpdate: (Float) -> Unit,
+    onSwipeDismissReset: () -> Unit,
+    onSwipeDismissComplete: () -> Unit,
+    onResetDismissDrag: () -> Unit,
+    getDismissDragOffsetY: () -> Float
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var scale by remember(viewerState.sessionToken, item.eventId) {
+        mutableFloatStateOf(
+            if (isCurrentPage) FullScreenImageMath.clampScale(viewerState.scale)
+            else FullScreenImageMath.MIN_SCALE
+        )
+    }
+    var offset by remember(viewerState.sessionToken, item.eventId) { mutableStateOf(Offset.Zero) }
+    var imageSize by remember(item.imageRef) { mutableStateOf(Size.Zero) }
+    var isLocallyInteracting by remember(item.eventId) { mutableStateOf(false) }
+
+    val animScale = remember(item.eventId) { Animatable(1f) }
+    val animOffsetX = remember(item.eventId) { Animatable(0f) }
+    val animOffsetY = remember(item.eventId) { Animatable(0f) }
+
+    val fittedSize = remember(containerSize, imageSize) {
+        FullScreenImageMath.computeFittedSize(containerSize, imageSize)
+    }
+
+    val latestContainerSize by rememberUpdatedState(containerSize)
+    val latestFittedSize by rememberUpdatedState(fittedSize)
+    val latestViewerState by rememberUpdatedState(viewerState)
+    val latestOnZoomStateChanged by rememberUpdatedState(onZoomStateChanged)
+    val latestOnPinchStateChanged by rememberUpdatedState(onPinchStateChanged)
+    val latestOnTransformChanged by rememberUpdatedState(onTransformChanged)
+    val latestOnSwipeDismissUpdate by rememberUpdatedState(onSwipeDismissUpdate)
+    val latestOnSwipeDismissReset by rememberUpdatedState(onSwipeDismissReset)
+    val latestOnSwipeDismissComplete by rememberUpdatedState(onSwipeDismissComplete)
+    val latestOnResetDismissDrag by rememberUpdatedState(onResetDismissDrag)
+    val latestGetDismissDragOffsetY by rememberUpdatedState(getDismissDragOffsetY)
+
+    // Reset off-screen pages back to 1x center so revisiting always starts clean.
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage) {
+            scale = FullScreenImageMath.MIN_SCALE
+            offset = Offset.Zero
+            isLocallyInteracting = false
+        }
+    }
+
+    // Sync active page from ViewModel state when opening, rotating, or receiving live pinch updates.
+    LaunchedEffect(
+        isCurrentPage,
+        viewerState.sessionToken,
+        viewerState.scale,
+        viewerState.normalizedOffsetX,
+        viewerState.normalizedOffsetY,
+        containerSize,
+        fittedSize
+    ) {
+        if (isCurrentPage && !isLocallyInteracting && !isDismissing && !animScale.isRunning) {
+            val syncedScale = FullScreenImageMath.clampScale(viewerState.scale)
+            val syncedOffset = FullScreenImageMath.fromNormalizedOffset(
+                normalizedOffset = Offset(
+                    viewerState.normalizedOffsetX,
+                    viewerState.normalizedOffsetY
+                ),
+                containerSize = containerSize,
+                fittedSize = fittedSize,
+                scale = syncedScale
+            )
+            scale = syncedScale
+            offset = syncedOffset
+            latestOnZoomStateChanged(syncedScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE)
+        }
+    }
+
+    // Entry expansion delta from thumbnail bounds applies only to the originally opened page.
+    val originRect = viewerState.originBoundsInRoot
+    val entryFraction = if (!applyOriginTransform || viewerState.openedByPinch) 1f else entryProgress
+    val entryStartScale = if (applyOriginTransform && !viewerState.openedByPinch &&
+        originRect != null && fittedSize.width > 0f && fittedSize.height > 0f
+    ) {
+        minOf(
+            originRect.width / fittedSize.width,
+            originRect.height / fittedSize.height
+        ).coerceIn(0.2f, 1f)
+    } else {
+        1f
+    }
+    val entryTx = if (applyOriginTransform && !viewerState.openedByPinch && originRect != null) {
+        (originRect.center.x - containerSize.width / 2f) * (1f - entryFraction)
+    } else {
+        0f
+    }
+    val entryTy = if (applyOriginTransform && !viewerState.openedByPinch && originRect != null) {
+        (originRect.center.y - containerSize.height / 2f) * (1f - entryFraction)
+    } else {
+        0f
+    }
+    val combinedEntryScale = entryStartScale + (1f - entryStartScale) * entryFraction
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("fullscreen_viewer_page_${item.eventId}")
+            .then(
+                if (isCurrentPage) {
+                    Modifier
+                        .pointerInput(viewerState.sessionToken, item.eventId) {
+                            detectTapGestures(
+                                onDoubleTap = { tapPos ->
+                                    if (isDismissing) return@detectTapGestures
+                                    val curContainer = latestContainerSize
+                                    val curFitted = latestFittedSize
+                                    val startScale = scale
+                                    val startOffset = offset
+                                    val isZoomedIn =
+                                        startScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+                                    val (targetScale, targetOffset) = if (isZoomedIn) {
+                                        FullScreenImageMath.MIN_SCALE to Offset.Zero
+                                    } else {
+                                        FullScreenImageMath.zoomAroundPoint(
+                                            currentScale = startScale,
+                                            currentOffset = startOffset,
+                                            targetScale = FullScreenImageMath.DOUBLE_TAP_SCALE,
+                                            focalPointInContainer = tapPos,
+                                            containerSize = curContainer,
+                                            fittedSize = curFitted
+                                        )
+                                    }
+                                    latestOnZoomStateChanged(
+                                        targetScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+                                    )
+                                    scope.launch {
+                                        animScale.snapTo(startScale)
+                                        animOffsetX.snapTo(startOffset.x)
+                                        animOffsetY.snapTo(startOffset.y)
+                                        val jobScale = launch {
+                                            animScale.animateTo(
+                                                targetValue = targetScale,
+                                                animationSpec = tween(
+                                                    220,
+                                                    easing = FastOutSlowInEasing
+                                                )
+                                            ) {
+                                                scale = value
+                                            }
+                                        }
+                                        val jobX = launch {
+                                            animOffsetX.animateTo(
+                                                targetValue = targetOffset.x,
+                                                animationSpec = tween(
+                                                    220,
+                                                    easing = FastOutSlowInEasing
+                                                )
+                                            ) {
+                                                offset = Offset(value, offset.y)
+                                            }
+                                        }
+                                        val jobY = launch {
+                                            animOffsetY.animateTo(
+                                                targetValue = targetOffset.y,
+                                                animationSpec = tween(
+                                                    220,
+                                                    easing = FastOutSlowInEasing
+                                                )
+                                            ) {
+                                                offset = Offset(offset.x, value)
+                                            }
+                                        }
+                                        jobScale.join()
+                                        jobX.join()
+                                        jobY.join()
+                                        scale = targetScale
+                                        offset = targetOffset
+                                        val norm = FullScreenImageMath.toNormalizedOffset(
+                                            offset = targetOffset,
+                                            fittedSize = latestFittedSize,
+                                            scale = targetScale
+                                        )
+                                        latestOnTransformChanged(targetScale, norm.x, norm.y)
                                     }
                                 }
-                                .build()
+                            )
                         }
-                        AsyncImage(
-                            model = request,
-                            contentDescription = contentDescription,
-                            contentScale = ContentScale.Fit,
-                            onSuccess = { state ->
-                                val intrinsic = state.painter.intrinsicSize
-                                if (intrinsic.width > 0f && intrinsic.height > 0f) {
-                                    imageSize = intrinsic
+                        .pointerInput(viewerState.sessionToken, item.eventId) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                if (isDismissing) return@awaitEachGesture
+                                val velocityTracker = VelocityTracker()
+                                var activeMultiTouch = false
+                                var activePan = false
+                                var activeSwipeDismiss = false
+                                var yieldedToPager = false
+                                var accumulatedDrag = Offset.Zero
+
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pressedChanges = event.changes.filter { it.pressed }
+                                    if (pressedChanges.isEmpty()) break
+
+                                    if (pressedChanges.size >= 2) {
+                                        // Two or more fingers: pinch zoom centered on midpoint & pan.
+                                        if (!activeMultiTouch) {
+                                            activeMultiTouch = true
+                                            activeSwipeDismiss = false
+                                            yieldedToPager = false
+                                            isLocallyInteracting = true
+                                            latestOnPinchStateChanged(true)
+                                            latestOnResetDismissDrag()
+                                        }
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        if (zoomChange != 1f || panChange != Offset.Zero) {
+                                            val (newScale, newOffset) = FullScreenImageMath.zoomAroundPoint(
+                                                currentScale = scale,
+                                                currentOffset = offset,
+                                                targetScale = scale * zoomChange,
+                                                focalPointInContainer = centroid,
+                                                containerSize = latestContainerSize,
+                                                fittedSize = latestFittedSize,
+                                                panDelta = panChange
+                                            )
+                                            scale = newScale
+                                            offset = newOffset
+                                            latestOnZoomStateChanged(
+                                                newScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+                                            )
+                                        }
+                                        event.changes.forEach { change ->
+                                            if (change.positionChanged()) change.consume()
+                                        }
+                                    } else if (!activeMultiTouch && !yieldedToPager) {
+                                        // Single finger drag: pan when zoomed in, swipe down to dismiss at 1x,
+                                        // or yield unconsumed horizontal drags to HorizontalPager.
+                                        val single = pressedChanges.first()
+                                        val panChange = event.calculatePan()
+                                        accumulatedDrag += panChange
+                                        val isZoomedIn =
+                                            scale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+
+                                        if (!activePan && !activeSwipeDismiss) {
+                                            if (isZoomedIn && accumulatedDrag.getDistance() > touchSlop) {
+                                                activePan = true
+                                                isLocallyInteracting = true
+                                            } else if (!isZoomedIn &&
+                                                accumulatedDrag.y > touchSlop &&
+                                                abs(accumulatedDrag.y) > abs(accumulatedDrag.x) * 1.1f
+                                            ) {
+                                                activeSwipeDismiss = true
+                                                isLocallyInteracting = true
+                                            } else if (!isZoomedIn &&
+                                                abs(accumulatedDrag.x) > touchSlop &&
+                                                abs(accumulatedDrag.x) >= abs(accumulatedDrag.y)
+                                            ) {
+                                                yieldedToPager = true
+                                            }
+                                        }
+
+                                        if (activePan) {
+                                            offset = FullScreenImageMath.clampOffset(
+                                                offset = offset + panChange,
+                                                containerSize = latestContainerSize,
+                                                fittedSize = latestFittedSize,
+                                                scale = scale
+                                            )
+                                            single.consume()
+                                        } else if (activeSwipeDismiss) {
+                                            velocityTracker.addPosition(
+                                                single.uptimeMillis,
+                                                single.position
+                                            )
+                                            val nextY =
+                                                (latestGetDismissDragOffsetY() + panChange.y)
+                                                    .coerceAtLeast(0f)
+                                            latestOnSwipeDismissUpdate(nextY)
+                                            single.consume()
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+
+                                if (activeMultiTouch) {
+                                    latestOnPinchStateChanged(false)
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("fullscreen_viewer_image")
-                        )
+
+                                if (activeMultiTouch || activePan) {
+                                    isLocallyInteracting = false
+                                    val clampedScale = FullScreenImageMath.clampScale(scale)
+                                    val clampedOffset = FullScreenImageMath.clampOffset(
+                                        offset = offset,
+                                        containerSize = latestContainerSize,
+                                        fittedSize = latestFittedSize,
+                                        scale = clampedScale
+                                    )
+                                    scale = clampedScale
+                                    offset = clampedOffset
+                                    latestOnZoomStateChanged(
+                                        clampedScale > FullScreenImageMath.SWIPE_DISMISS_SCALE_TOLERANCE
+                                    )
+                                    val norm = FullScreenImageMath.toNormalizedOffset(
+                                        offset = clampedOffset,
+                                        fittedSize = latestFittedSize,
+                                        scale = clampedScale
+                                    )
+                                    latestOnTransformChanged(clampedScale, norm.x, norm.y)
+                                } else if (activeSwipeDismiss) {
+                                    isLocallyInteracting = false
+                                    val velocityY = velocityTracker.calculateVelocity().y
+                                    val shouldDismiss = FullScreenImageMath.shouldDismissForSwipe(
+                                        scale = scale,
+                                        dragOffsetY = latestGetDismissDragOffsetY(),
+                                        velocityY = velocityY,
+                                        containerHeight = latestContainerSize.height
+                                    )
+                                    if (shouldDismiss) {
+                                        latestOnSwipeDismissComplete()
+                                    } else {
+                                        latestOnSwipeDismissReset()
+                                    }
+                                } else if (latestViewerState.scale != scale) {
+                                    isLocallyInteracting = false
+                                }
+                            }
+                        }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        // Full-resolution fitted image layer.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val effectiveScale = scale * combinedEntryScale * swipeScale
+                    scaleX = effectiveScale
+                    scaleY = effectiveScale
+                    translationX = offset.x + entryTx
+                    translationY = offset.y + entryTy + dismissOffsetY
+                }
+        ) {
+            val imageTag = if (isCurrentPage) {
+                "fullscreen_viewer_image"
+            } else {
+                "fullscreen_viewer_image_${item.eventId}"
+            }
+            val drawableId = ImageUtils.resolveDrawableId(item.imageRef)
+            if (drawableId != null) {
+                val painter = painterResource(id = drawableId)
+                LaunchedEffect(painter.intrinsicSize) {
+                    if (painter.intrinsicSize.width > 0f && painter.intrinsicSize.height > 0f) {
+                        imageSize = painter.intrinsicSize
                     }
                 }
+                Image(
+                    painter = painter,
+                    contentDescription = item.contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(imageTag)
+                )
+            } else if (item.imageRef.isNotBlank()) {
+                val request = remember(context, item.imageRef) {
+                    val parsedUri = Uri.parse(item.imageRef)
+                    val cachedKey = findCachedKeyForUri(context, parsedUri)
+                    ImageRequest.Builder(context)
+                        .data(parsedUri)
+                        .size(coil.size.Size.ORIGINAL)
+                        .allowHardware(false)
+                        .crossfade(false)
+                        .apply {
+                            if (cachedKey != null) {
+                                placeholderMemoryCacheKey(cachedKey)
+                            }
+                        }
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = item.contentDescription,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { state ->
+                        val intrinsic = state.painter.intrinsicSize
+                        if (intrinsic.width > 0f && intrinsic.height > 0f) {
+                            imageSize = intrinsic
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(imageTag)
+                )
             }
         }
     }

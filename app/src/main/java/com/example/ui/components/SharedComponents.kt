@@ -214,8 +214,8 @@ fun FrameInspectorSheet(
     val canOpenFullScreen = event.imageRef.isNotBlank()
     val openFullScreenHint = stringResource(R.string.inspector_open_fullscreen_hint)
     var thumbnailBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
-    var previewScale by remember { mutableFloatStateOf(1f) }
-    var previewOffset by remember { mutableStateOf(Offset.Zero) }
+    var previewScale by remember(event.id) { mutableFloatStateOf(1f) }
+    var previewOffset by remember(event.id) { mutableStateOf(Offset.Zero) }
     val latestOnOpenFullScreen by rememberUpdatedState(onOpenFullScreen)
     val latestOnUpdatePinchFullScreen by rememberUpdatedState(onUpdatePinchFullScreen)
     ModalBottomSheet(

@@ -461,11 +461,21 @@ fun EufyAlertApp(viewModel: MainViewModel) {
             onOpenFullScreen = viewModel::openFullScreenViewer,
             onUpdatePinchFullScreen = viewModel::updateFullScreenViewerTransform
         )
-        if (fullScreenViewerState.isOpen && inspectedEvent.imageRef.isNotBlank()) {
+        val galleryItems = remember(inspectedBundle, state.nowMillis) {
+            com.example.ui.components.FullScreenImageMath.resolveBundleGalleryItems(
+                bundle = inspectedBundle,
+                nowMillis = state.nowMillis
+            )
+        }
+        if (fullScreenViewerState.isOpen && galleryItems.isNotEmpty()) {
             com.example.ui.components.FullScreenImageViewerDialog(
-                imageRef = inspectedEvent.imageRef,
-                contentDescription = "${inspectedEvent.cameraZone} snapshot",
+                items = galleryItems,
+                currentEventId = inspectedEvent.id,
                 viewerState = fullScreenViewerState,
+                onPageSelected = { eventId ->
+                    inspectedBundle.events.firstOrNull { it.id == eventId }
+                        ?.let(viewModel::selectFullScreenEvent)
+                },
                 onTransformChanged = viewModel::updateFullScreenViewerTransform,
                 onDismiss = viewModel::closeFullScreenViewer
             )

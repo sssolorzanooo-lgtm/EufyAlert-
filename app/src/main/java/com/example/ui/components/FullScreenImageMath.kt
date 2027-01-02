@@ -3,6 +3,14 @@ package com.example.ui.components
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.example.data.BundleWithEvents
+import com.example.data.CameraPriorityMatcher
+
+data class FullScreenGalleryItem(
+    val eventId: String,
+    val imageRef: String,
+    val contentDescription: String
+)
 
 data class FullScreenViewerState(
     val isOpen: Boolean = false,
@@ -171,5 +179,31 @@ object FullScreenImageMath {
         if (scale > SWIPE_DISMISS_SCALE_TOLERANCE) return false
         val distanceThreshold = (containerHeight * 0.16f).coerceIn(120f, 260f)
         return dragOffsetY > distanceThreshold || (dragOffsetY > 60f && velocityY > 900f)
+    }
+
+    /**
+     * Resolves viewable gallery thumbnails in the exact wave-sorted order displayed on the
+     * bundle card (latest wave by device priority on top, then earlier waves), skipping
+     * blank images and expired ringing doorbell rows.
+     */
+    fun resolveBundleGalleryItems(
+        bundle: BundleWithEvents,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<FullScreenGalleryItem> {
+        val isRinging = bundle.resolveCoverDisplay(nowMillis).isRinging
+        val isEndedRinging = isRinging && bundle.bundle.isFollowUpWindowEnded(nowMillis)
+        return bundle.eventWaves()
+            .flatMap { it.events }
+            .filter { event ->
+                event.imageRef.isNotBlank() &&
+                    !(isEndedRinging && CameraPriorityMatcher.isRingingEvent(event))
+            }
+            .map { event ->
+                FullScreenGalleryItem(
+                    eventId = event.id,
+                    imageRef = event.imageRef,
+                    contentDescription = "${event.cameraZone} snapshot"
+                )
+            }
     }
 }

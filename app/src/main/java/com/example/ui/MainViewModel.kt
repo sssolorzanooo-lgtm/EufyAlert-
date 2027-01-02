@@ -133,6 +133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedRuleIdForSim = MutableStateFlow("rule_eufy")
     private val _inspectedBundleId = MutableStateFlow<String?>(null)
     private val _inspectedEvent = MutableStateFlow<CameraEventEntity?>(null)
+    val inspectedEvent: StateFlow<CameraEventEntity?> = _inspectedEvent
     private val _fullScreenViewerState = MutableStateFlow(com.example.ui.components.FullScreenViewerState())
     val fullScreenViewerState: StateFlow<com.example.ui.components.FullScreenViewerState> =
         _fullScreenViewerState
@@ -615,6 +616,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             openedByPinch = openedByPinch,
             originBoundsInRoot = originBoundsInRoot,
             sessionToken = nextViewerSessionToken++
+        )
+    }
+
+    fun selectFullScreenEvent(event: CameraEventEntity) {
+        val current = _fullScreenViewerState.value
+        if (!current.isOpen) return
+        if (_inspectedEvent.value?.id == event.id) return
+        _inspectedEvent.value = event
+        _fullScreenViewerState.value = current.copy(
+            scale = com.example.ui.components.FullScreenImageMath.MIN_SCALE,
+            normalizedOffsetX = 0f,
+            normalizedOffsetY = 0f
         )
     }
 

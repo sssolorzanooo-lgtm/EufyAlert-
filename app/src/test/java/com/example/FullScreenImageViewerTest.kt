@@ -7,18 +7,25 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.AlertBundleEntity
+import com.example.data.BundleStatus
+import com.example.data.BundleWithEvents
 import com.example.data.CameraEventEntity
 import com.example.ui.MainViewModel
 import com.example.ui.components.FrameInspectorSheet
+import com.example.ui.components.FullScreenGalleryItem
 import com.example.ui.components.FullScreenImageMath
 import com.example.ui.components.FullScreenImageViewerDialog
 import com.example.ui.components.FullScreenViewerState
@@ -319,5 +326,174 @@ class FullScreenImageViewerTest {
         composeRule.onNodeWithTag("fullscreen_image_viewer").assertIsDisplayed()
         composeRule.onNodeWithTag("fullscreen_viewer_image").assertIsDisplayed()
         composeRule.onNodeWithTag("fullscreen_viewer_close_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `resolveBundleGalleryItems follows wave order and skips blank images`() {
+        val baseTime = 1_700_000_000_000L
+        val evEarlier = CameraEventEntity(
+            id = "ev_early",
+            bundleId = "b_1",
+            cameraZone = "Driveway",
+            caption = "Motion",
+            imageRef = "drawable:img_cam_porch_clear",
+            capturedAtMillis = baseTime,
+            priorityRank = 2
+        )
+        val evBlank = CameraEventEntity(
+            id = "ev_blank",
+            bundleId = "b_1",
+            cameraZone = "Backyard",
+            caption = "Text only",
+            imageRef = "",
+            capturedAtMillis = baseTime + 120_000L,
+            priorityRank = 1
+        )
+        val evLatest = CameraEventEntity(
+            id = "ev_latest",
+            bundleId = "b_1",
+            cameraZone = "Doorbell",
+            caption = "Person",
+            imageRef = "drawable:img_cam_porch_clear",
+            capturedAtMillis = baseTime + 125_000L,
+            priorityRank = 1
+        )
+        val bundle = BundleWithEvents(
+            bundle = AlertBundleEntity(
+                id = "b_1",
+                ruleId = "rule_eufy",
+                appName = "Eufy Security",
+                packageName = "com.oceanwing.battery.cam",
+                title = "Doorbell",
+                movementSummary = "",
+                selectionRationale = "",
+                status = BundleStatus.READY,
+                startedAtMillis = baseTime,
+                updatedAtMillis = baseTime + 125_000L,
+                bestEventId = "ev_latest",
+                notificationId = 1
+            ),
+            events = listOf(evEarlier, evBlank, evLatest)
+        )
+
+        val expectedOrder = bundle.eventWaves()
+            .flatMap { it.events }
+            .filter { it.imageRef.isNotBlank() }
+            .map { it.id }
+        val galleryItems = FullScreenImageMath.resolveBundleGalleryItems(bundle, baseTime + 130_000L)
+        assertEquals(expectedOrder, galleryItems.map { it.eventId })
+        assertFalse(galleryItems.any { it.eventId == "ev_blank" })
+        assertEquals("ev_latest", galleryItems.first().eventId)
+    }
+
+    @Test
+    fun `viewModel selectFullScreenEvent syncs inspectedEvent resets zoom and keeps sessionToken`() {
+        val vm = createViewModel()
+        val ev1 = sampleEvent().copy(id = "ev_1", cameraZone = "Doorbell")
+        val ev2 = sampleEvent().copy(id = "ev_2", cameraZone = "Driveway")
+
+        vm.inspectEvent("bundle_1", ev1)
+        vm.openFullScreenViewer()
+        val initialToken = vm.fullScreenViewerState.value.sessionToken
+
+        vm.updateFullScreenViewerTransform(scale = 2.8f, normalizedOffsetX = 0.2f, normalizedOffsetY = -0.1f)
+        vm.selectFullScreenEvent(ev2)
+
+        assertTrue(vm.fullScreenViewerState.value.isOpen)
+        assertEquals(initialToken, vm.fullScreenViewerState.value.sessionToken)
+        assertEquals(1f, vm.fullScreenViewerState.value.scale, 0.001f)
+        assertEquals(0f, vm.fullScreenViewerState.value.normalizedOffsetX, 0.001f)
+        assertEquals(0f, vm.fullScreenViewerState.value.normalizedOffsetY, 0.001f)
+        assertEquals("ev_2", vm.inspectedEvent.value?.id)
+
+        // Closing returns to the newly viewed thumbnail (ev_2)
+        vm.closeFullScreenViewer()
+        assertFalse(vm.fullScreenViewerState.value.isOpen)
+        assertEquals("ev_2", vm.inspectedEvent.value?.id)
+    }
+
+    @Test
+    fun `gallery viewer swipes left and right stops at edges and stays overlay free`() {
+        val items = listOf(
+            FullScreenGalleryItem("ev_1", "drawable:img_cam_porch_clear", "Doorbell snapshot"),
+            FullScreenGalleryItem("ev_2", "drawable:img_cam_porch_clear", "Driveway snapshot"),
+            FullScreenGalleryItem("ev_3", "drawable:img_cam_porch_clear", "Backyard snapshot")
+        )
+        val selectedId = androidx.compose.runtime.mutableStateOf("ev_1")
+
+        composeRule.setContent {
+            EufyAlertTheme {
+                FullScreenImageViewerDialog(
+                    items = items,
+                    currentEventId = selectedId.value,
+                    viewerState = FullScreenViewerState(isOpen = true, scale = 1f, sessionToken = 1L),
+                    onPageSelected = { selectedId.value = it },
+                    onTransformChanged = { _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Zero overlays
+        composeRule.onNodeWithTag("fullscreen_viewer_close_button").assertDoesNotExist()
+        composeRule.onNodeWithText("1 / 3").assertDoesNotExist()
+        composeRule.onNodeWithText("2 / 3").assertDoesNotExist()
+
+        // Swiping right at first item stops at first (no wrap-around)
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("ev_1", selectedId.value)
+
+        // Swiping left advances to second, then third
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("ev_2", selectedId.value)
+
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("ev_3", selectedId.value)
+
+        // Swiping left at last item stops at last (no wrap-around)
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("ev_3", selectedId.value)
+
+        // Swiping right goes back to second item
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("ev_2", selectedId.value)
+    }
+
+    @Test
+    fun `gallery viewer disables horizontal paging while zoomed in`() {
+        val items = listOf(
+            FullScreenGalleryItem("ev_1", "drawable:img_cam_porch_clear", "Doorbell snapshot"),
+            FullScreenGalleryItem("ev_2", "drawable:img_cam_porch_clear", "Driveway snapshot")
+        )
+        val selectedId = androidx.compose.runtime.mutableStateOf("ev_1")
+
+        composeRule.setContent {
+            EufyAlertTheme {
+                FullScreenImageViewerDialog(
+                    items = items,
+                    currentEventId = selectedId.value,
+                    viewerState = FullScreenViewerState(isOpen = true, scale = 1f, sessionToken = 1L),
+                    onPageSelected = { selectedId.value = it },
+                    onTransformChanged = { _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Double-tap to zoom in to 2.5x
+        composeRule.onNodeWithTag("fullscreen_viewer_page_ev_1").performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+
+        // Dragging left while zoomed in pans instead of flipping to page 2
+        composeRule.onNodeWithTag("fullscreen_viewer_page_ev_1").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("ev_1", selectedId.value)
     }
 }
