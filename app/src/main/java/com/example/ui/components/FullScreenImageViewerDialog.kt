@@ -125,13 +125,22 @@ fun FullScreenImageViewerDialog(
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
 
-        val initialEventId = remember(viewerState.sessionToken) { currentEventId }
-        val initialIndex = remember(viewerState.sessionToken) {
+        val isLooping = items.size > 1
+        val loopCount = if (isLooping) items.size * LOOP_PAGE_MULTIPLIER else items.size
+        val initialRealIndex = remember(viewerState.sessionToken) {
             items.indexOfFirst { it.eventId == currentEventId }.coerceAtLeast(0)
         }
+        val initialVirtualPage = remember(viewerState.sessionToken, loopCount) {
+            if (isLooping) {
+                val center = loopCount / 2
+                (center - (center % items.size)) + initialRealIndex
+            } else {
+                0
+            }
+        }
         val pagerState = rememberPagerState(
-            initialPage = initialIndex,
-            pageCount = { items.size }
+            initialPage = initialVirtualPage,
+            pageCount = { loopCount }
         )
 
         var isCurrentPageZoomed by remember(viewerState.sessionToken) {
@@ -169,8 +178,9 @@ fun FullScreenImageViewerDialog(
                 .distinctUntilChanged()
                 .collect { page ->
                     val currentItems = latestItems
-                    if (page in currentItems.indices) {
-                        val selectedId = currentItems[page].eventId
+                    if (currentItems.isNotEmpty()) {
+                        val realIdx = wrapIndex(page, currentItems.size)
+                        val selectedId = currentItems[realIdx].eventId
                         if (selectedId != latestCurrentEventId) {
                             isCurrentPageZoomed = false
                             latestOnPageSelected(selectedId)
@@ -181,11 +191,21 @@ fun FullScreenImageViewerDialog(
 
         // Safely align pager if the underlying bundle list shrinks/changes while the viewer is open.
         LaunchedEffect(items, currentEventId) {
+            if (items.isEmpty()) return@LaunchedEffect
             val targetIdx = items.indexOfFirst { it.eventId == currentEventId }
-            if (targetIdx >= 0 && targetIdx != pagerState.currentPage && !pagerState.isScrollInProgress) {
-                pagerState.scrollToPage(targetIdx)
-            } else if (pagerState.currentPage > items.lastIndex) {
-                pagerState.scrollToPage(items.lastIndex)
+            val curRealIdx = wrapIndex(pagerState.currentPage, items.size)
+            if (targetIdx >= 0 && targetIdx != curRealIdx && !pagerState.isScrollInProgress) {
+                if (items.size > 1) {
+                    val forwardDelta = wrapIndex(targetIdx - curRealIdx, items.size)
+                    val backwardDelta = forwardDelta - items.size
+                    val delta = if (abs(backwardDelta) < forwardDelta) backwardDelta else forwardDelta
+                    val candidate = (pagerState.currentPage + delta).coerceIn(0, loopCount - 1)
+                    pagerState.scrollToPage(candidate)
+                } else {
+                    pagerState.scrollToPage(0)
+                }
+            } else if (pagerState.currentPage >= loopCount) {
+                pagerState.scrollToPage((loopCount - 1).coerceAtLeast(0))
             }
         }
 
@@ -222,14 +242,14 @@ fun FullScreenImageViewerDialog(
                         !isCurrentPageZoomed &&
                         !isDismissing &&
                         !isCurrentPagePinching,
-                    key = { idx -> items[idx].eventId },
+                    key = { page -> "${items[wrapIndex(page, items.size)].eventId}_$page" },
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("fullscreen_gallery_pager")
                 ) { pageIndex ->
-                    val item = items[pageIndex]
+                    val item = items[wrapIndex(pageIndex, items.size)]
                     val isCurrentPage = pagerState.currentPage == pageIndex
-                    val applyEntryTransform = item.eventId == initialEventId &&
+                    val applyEntryTransform = pageIndex == initialVirtualPage &&
                         pagerState.settledPage == pageIndex &&
                         !pagerState.isScrollInProgress
 
@@ -756,4 +776,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private const val LOOP_PAGE_MULTIPLIER = 2000
+
+private fun wrapIndex(page: Int, count: Int): Int {
+    if (count <= 0) return 0
+    return ((page % count) + count) % count
 }

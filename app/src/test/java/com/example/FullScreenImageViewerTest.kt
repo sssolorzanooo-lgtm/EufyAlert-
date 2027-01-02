@@ -413,7 +413,7 @@ class FullScreenImageViewerTest {
     }
 
     @Test
-    fun `gallery viewer swipes left and right stops at edges and stays overlay free`() {
+    fun `gallery viewer loops continuously past first and last items and stays overlay free`() {
         val items = listOf(
             FullScreenGalleryItem("ev_1", "drawable:img_cam_porch_clear", "Doorbell snapshot"),
             FullScreenGalleryItem("ev_2", "drawable:img_cam_porch_clear", "Driveway snapshot"),
@@ -440,12 +440,17 @@ class FullScreenImageViewerTest {
         composeRule.onNodeWithText("1 / 3").assertDoesNotExist()
         composeRule.onNodeWithText("2 / 3").assertDoesNotExist()
 
-        // Swiping right at first item stops at first (no wrap-around)
+        // Swiping right from first item wraps continuously to last item (ev_3)
         composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("ev_3", selectedId.value)
+
+        // Swiping left from last item wraps continuously back to first item (ev_1)
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
         assertEquals("ev_1", selectedId.value)
 
-        // Swiping left advances to second, then third
+        // Swiping left continues through ev_2 -> ev_3 -> ev_1
         composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
         assertEquals("ev_2", selectedId.value)
@@ -454,15 +459,40 @@ class FullScreenImageViewerTest {
         composeRule.waitForIdle()
         assertEquals("ev_3", selectedId.value)
 
-        // Swiping left at last item stops at last (no wrap-around)
         composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
-        assertEquals("ev_3", selectedId.value)
+        assertEquals("ev_1", selectedId.value)
+    }
 
-        // Swiping right goes back to second item
+    @Test
+    fun `two-item gallery loops cleanly without duplicate key crashes`() {
+        val items = listOf(
+            FullScreenGalleryItem("ev_1", "drawable:img_cam_porch_clear", "Doorbell snapshot"),
+            FullScreenGalleryItem("ev_2", "drawable:img_cam_porch_clear", "Driveway snapshot")
+        )
+        val selectedId = androidx.compose.runtime.mutableStateOf("ev_1")
+
+        composeRule.setContent {
+            EufyAlertTheme {
+                FullScreenImageViewerDialog(
+                    items = items,
+                    currentEventId = selectedId.value,
+                    viewerState = FullScreenViewerState(isOpen = true, scale = 1f, sessionToken = 1L),
+                    onPageSelected = { selectedId.value = it },
+                    onTransformChanged = { _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         assertEquals("ev_2", selectedId.value)
+
+        composeRule.onNodeWithTag("fullscreen_gallery_pager").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("ev_1", selectedId.value)
     }
 
     @Test
